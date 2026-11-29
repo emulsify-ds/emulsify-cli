@@ -1132,6 +1132,132 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
     assert.equal(existsSync(join(isolatedHome, '.emulsify', 'cache')), true);
   });
 
+  test('rewrites component IDs when installing a system or component', async (t) => {
+    const systemName = 'emulsify-ui-kit';
+    const systemPath = join(tempRoot, `${systemName}.git`);
+    const twig = `{{ include('${systemName}:cta') }}\n`;
+    const docs = `Use \`{{ include("${systemName}:cta") }}\`.\n`;
+    const componentTwig = join('components', 'card', 'card.twig');
+    const componentDocs = join('components', 'card', 'README.md');
+    const installedFiles = {
+      [componentTwig]: twig,
+      [componentDocs]: docs,
+      [join('shared', 'layouts', 'layout.twig')]: twig,
+      'usage.mdx': docs,
+    };
+    createGitRepository(systemPath, {
+      'system.emulsify.json': json({
+        name: systemName,
+        homepage: 'https://example.test/emulsify-ui-kit',
+        repository: 'https://example.test/emulsify-ui-kit.git',
+        structure: [{ name: 'components', description: 'Components' }],
+        variants: [
+          {
+            platform: 'drupal || wordpress',
+            structureImplementations: [
+              { name: 'components', directory: 'components' },
+            ],
+            components: [
+              { name: 'card', structure: 'components', required: true },
+            ],
+            directories: [
+              {
+                name: 'Shared templates',
+                path: 'assets/shared',
+                destinationPath: 'shared',
+              },
+            ],
+            files: [
+              {
+                name: 'Usage guide',
+                path: 'assets/usage.mdx',
+                destinationPath: 'usage.mdx',
+              },
+            ],
+          },
+        ],
+      }),
+      [componentTwig]: twig,
+      [componentDocs]: docs,
+      'assets/shared/layouts/layout.twig': twig,
+      'assets/usage.mdx': docs,
+    });
+
+    for (const [platform, machineName] of [
+      ['drupal', 'my_theme'],
+      ['wordpress', 'my-theme'],
+      ['none', 'craft-project'],
+    ]) {
+      await t.test(platform, () => {
+        const root = join(projectsRoot, machineName);
+        mkdirSync(root);
+        writeFileSync(
+          join(root, 'project.emulsify.json'),
+          json({
+            project: { platform, name: 'My Theme', machineName },
+            starter: { repository: starterRepository },
+          }),
+        );
+
+        const systemInstall = runCli(root, [
+          'system',
+          'install',
+          '--repository',
+          pathToFileURL(systemPath).href,
+          '--checkout',
+          'main',
+        ]);
+        assert.equal(
+          systemInstall.status,
+          0,
+          commandFailure('system install', systemInstall),
+        );
+        for (const [file, original] of Object.entries(installedFiles)) {
+          assert.equal(
+            readFileSync(join(root, file), 'utf8'),
+            original.replace(`${systemName}:`, `${machineName}:`),
+            `rewritten content of ${file}`,
+          );
+        }
+        assert.match(
+          systemInstall.stdout,
+          /Rewrote 4 component ID references\./u,
+        );
+        const installed = snapshotFiles(root);
+
+        writeFileSync(join(root, componentTwig), 'Local project content\n');
+        writeFileSync(
+          join(root, componentDocs),
+          'Local project documentation\n',
+        );
+        const before = snapshotFiles(root);
+        const args = ['component', 'install', 'card', '--force'];
+        const preview = runCli(root, [...args, '--dry-run']);
+        assert.equal(
+          preview.status,
+          0,
+          commandFailure('component install --dry-run', preview),
+        );
+        assert.match(preview.stdout, /Component ID rewrites:/u);
+        assert.match(preview.stdout, /components[/\\]card[/\\]card\.twig/u);
+        assert.match(preview.stdout, /components[/\\]card[/\\]README\.md/u);
+        assert.deepEqual(snapshotFiles(root), before);
+
+        const componentInstall = runCli(root, args);
+        assert.equal(
+          componentInstall.status,
+          0,
+          commandFailure('component install --force', componentInstall),
+        );
+        assert.match(
+          componentInstall.stdout,
+          /Rewrote 2 component ID references\./u,
+        );
+        assert.deepEqual(snapshotFiles(root), installed);
+      });
+    }
+  });
+
   test('clones a system with a non-interactive Git environment', () => {
     const name = 'non-interactive-git-project';
     const root = createComponentPackageProject(name, json({ name }));

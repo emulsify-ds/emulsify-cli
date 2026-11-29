@@ -33,6 +33,7 @@ import {
   prepareComponentNpmInstall,
 } from '../util/project/installComponentNpmDependencies.js';
 import installGeneralAssetsFromCache from '../util/project/installGeneralAssetsFromCache.js';
+import { logComponentIdRewrites } from '../util/project/rewriteComponentIds.js';
 import getJsonFromCachedFile from '../util/cache/getJsonFromCachedFile.js';
 import setEmulsifyConfig from '../util/project/setEmulsifyConfig.js';
 import getEmulsifyConfig from '../util/project/getEmulsifyConfig.js';
@@ -797,8 +798,9 @@ export default async function systemInstall(
 
   try {
     // Install all required components or all available components.
+    let rewritten = 0;
     for (const component of componentsToInstall) {
-      await installComponentFromCache(
+      rewritten += await installComponentFromCache(
         systemConf,
         variantConf,
         component.name,
@@ -807,7 +809,8 @@ export default async function systemInstall(
     }
 
     // Install all global files and folders.
-    await installGeneralAssetsFromCache(systemConf, variantConf);
+    rewritten += await installGeneralAssetsFromCache(systemConf, variantConf);
+    logComponentIdRewrites(rewritten);
 
     added = await applyComponentNpmInstall(npmPlan, acceptedNpm);
 

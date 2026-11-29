@@ -9,6 +9,11 @@ jest.mock('../util/cache/cloneIntoCache', () => jest.fn());
 jest.mock('../util/cache/copyItemFromCache', () => jest.fn());
 jest.mock('../util/fs/findFileInCurrentPath', () => jest.fn());
 jest.mock('../util/project/installDependencies', () => jest.fn());
+jest.mock('../util/project/rewriteComponentIds', () => ({
+  __esModule: true,
+  ...jest.requireActual('../util/project/rewriteComponentIds'),
+  default: jest.fn(),
+}));
 jest.mock('../lib/session', () => ({
   markSessionMayHaveChanges: jest.fn(),
   note: jest.fn(),
@@ -53,6 +58,7 @@ import cloneIntoCache from '../util/cache/cloneIntoCache.js';
 import copyItemFromCache from '../util/cache/copyItemFromCache.js';
 import findFileInCurrentPath from '../util/fs/findFileInCurrentPath.js';
 import installDependencies from '../util/project/installDependencies.js';
+import rewriteComponentIds from '../util/project/rewriteComponentIds.js';
 import componentInstall from './componentInstall.js';
 
 const logMock = log as jest.Mock;
@@ -69,6 +75,7 @@ const pathExistsMock = pathExists as jest.Mock;
 const confirmMock = confirm as jest.Mock;
 const selectMock = select as jest.Mock;
 const installDependenciesMock = installDependencies as jest.Mock;
+const rewriteComponentIdsMock = jest.mocked(rewriteComponentIds);
 const readFileMock = fs.readFile as jest.Mock;
 const openMock = jest.mocked(fs.open);
 const writeFileMock = jest.fn();
@@ -185,7 +192,8 @@ describe('componentInstall', () => {
     cloneSystemMock.mockResolvedValue(undefined);
     getEmulsifyConfigMock.mockResolvedValue(projectConfig);
     getJsonFromCachedFileMock.mockResolvedValue(system);
-    copyItemFromCacheMock.mockResolvedValue(undefined);
+    copyItemFromCacheMock.mockResolvedValue(0);
+    rewriteComponentIdsMock.mockResolvedValue({ count: 0, files: [] });
     findFileInCurrentPathMock.mockReturnValue(projectConfigPath);
     pathExistsMock.mockResolvedValue(false);
     confirmMock.mockResolvedValue(false);
@@ -458,12 +466,31 @@ describe('componentInstall', () => {
   });
 
   it('previews a single component install without copying in dry-run mode', async () => {
+    rewriteComponentIdsMock.mockImplementationOnce(async (source) => ({
+      count: 1,
+      files: [join(source, 'card.twig')],
+    }));
+
     await expect(componentInstall('card', { dryRun: true })).resolves.toBe(
       'Dry run complete',
     );
 
     expect(confirmMock).not.toHaveBeenCalled();
     expect(copyItemFromCacheMock).not.toHaveBeenCalled();
+    expect(rewriteComponentIdsMock).toHaveBeenCalledWith(
+      expect.stringContaining(
+        join('compound', 'components', '00-base', 'card'),
+      ),
+      'compound',
+      'cornflake',
+      { dryRun: true },
+    );
+    expect(logMock).toHaveBeenCalledWith(
+      'info',
+      expect.stringContaining(
+        `Component ID rewrites:\n      - ${join(componentPath('card'), 'card.twig')}`,
+      ),
+    );
     expect(logMock).toHaveBeenCalledWith(
       'info',
       expect.stringContaining('Dry run: component install "card"'),
