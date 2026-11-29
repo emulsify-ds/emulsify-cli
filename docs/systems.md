@@ -439,7 +439,9 @@ Reference components from your own system as `<system name>:<component>`, using
 the `name` field from `system.emulsify.json`. For example, use
 `{{ include('my-system:example-card') }}`. During `system install` and
 `component install`, the CLI rewrites the prefix in quoted IDs to the project's
-`project.machineName`, such as `my_theme:example-card`.
+`project.machineName`, such as `my_theme:example-card`. This applies when a
+compatible variant is installed in a Drupal, WordPress, or generic (`none`)
+project.
 
 Use a single semver version for `minimumCliVersion`. The CLI ignores prerelease
 tags when comparing versions. If the running version is below the minimum,

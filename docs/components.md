@@ -28,11 +28,14 @@ emulsify component i card
 
 The command installs the named component from the cached system into the project-relative directory defined by the selected variant structure.
 
-During installation, the CLI rewrites quoted component IDs that use the
-system's name as a prefix. For example, `'emulsify-ui-kit:cta'` becomes
-`'my_theme:cta'` when `project.machineName` is `my_theme`. The rewrite applies
-to single- and double-quoted IDs in `.twig`, `.js`, `.mjs`, `.md`, and `.mdx`
-files. When the CLI rewrites references, it reports how many it changed.
+During installation, the CLI replaces the system name prefix in quoted
+component IDs with `project.machineName`. This applies to Drupal, WordPress,
+and generic (`project.platform: "none"`) projects with a compatible system
+variant. For example, `'emulsify-ui-kit:cta'` becomes `'my_theme:cta'` for the
+Drupal machine name `my_theme` or `'my-theme:cta'` for the WordPress machine
+name `my-theme`. The rewrite applies to single- and double-quoted IDs in
+`.twig`, `.js`, `.mjs`, `.md`, and `.mdx` files. When the CLI rewrites
+references, it reports how many it changed.
 
 In an interactive terminal, you can omit the name:
 

@@ -1186,6 +1186,7 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
     for (const [platform, machineName] of [
       ['drupal', 'my_theme'],
       ['wordpress', 'my-theme'],
+      ['none', 'craft-project'],
     ]) {
       await t.test(platform, () => {
         const root = join(projectsRoot, machineName);
