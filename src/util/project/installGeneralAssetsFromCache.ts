@@ -12,11 +12,12 @@ import catchLater from '../catchLater.js';
  *
  * @param system EmulsifySystem object containing information about the system from which general assets will be pulled.
  * @param variant EmulsifyVariant object containing definitions for each general asset.
+ * @returns the number of rewritten component ID references.
  */
 export default async function installGeneralAssetsFromCache(
   system: EmulsifySystem,
   variant: EmulsifyVariant,
-): Promise<void> {
+): Promise<number> {
   // Gather information about the current Emulsify project. If none exists,
   // throw an error.
   const path = findFileInCurrentPath(EMULSIFY_PROJECT_CONFIG_FILE);
@@ -47,5 +48,6 @@ export default async function installGeneralAssetsFromCache(
     );
   }
 
-  await Promise.all(promises);
+  const counts = await Promise.all(promises);
+  return counts.reduce((total, count) => total + count, 0);
 }
