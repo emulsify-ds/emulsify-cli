@@ -94,6 +94,16 @@ export interface EmulsifyProjectConfiguration {
     selfContainedOutput?: boolean;
   };
   /**
+   * Configures Emulsify Core's Storybook integration.
+   */
+  storybook?: {
+    /**
+     * Whether Emulsify Core registers Drupal Twig filters in Storybook.
+     */
+    registerDrupalTwigFilters?: boolean;
+    [k: string]: unknown;
+  };
+  /**
    * Contains information about the Emulsify system this project is utilizing
    */
   system?: {
