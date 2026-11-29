@@ -418,6 +418,9 @@ After a successful install, `project.emulsify.json` includes system and variant 
 
 The exact checkout, selected variant `platform` string, and structure mappings come from the installed system. If the selected system variant used `"platform": "drupal || wordpress"`, that original expression is stored in the project `variant.platform` value so later component commands can rehydrate the same variant.
 
+System installation preserves existing project settings, including the optional
+top-level [`storybook` object](./configuration.md#storybook-configuration).
+
 ## System Repository Shape
 
 A system repository must contain `system.emulsify.json` at its root. Its
@@ -431,6 +434,12 @@ top-level fields include the following.
 | `minimumCliVersion` | No       | Earliest supported Emulsify CLI version, such as `"2.5.0"`.             |
 | `structure`         | Yes      | Named structural groups, such as `base` or `molecules`.                |
 | `variants`          | No       | Platform-specific implementations, components, files, and directories. |
+
+Reference components from your own system as `<system name>:<component>`, using
+the `name` field from `system.emulsify.json`. For example, use
+`{{ include('my-system:example-card') }}`. During `system install` and
+`component install`, the CLI rewrites the prefix in quoted IDs to the project's
+`project.machineName`, such as `my_theme:example-card`.
 
 Use a single semver version for `minimumCliVersion`. The CLI ignores prerelease
 tags when comparing versions. If the running version is below the minimum,
