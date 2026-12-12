@@ -64,6 +64,23 @@ Asset roots are resolved relative to the project root. Emulsify Core ignores pat
 
 For compatibility with earlier project-structure work, Emulsify Core also accepts string arrays at `project.assetRoots` and `projectStructure.assetRoots`. It combines those roots with `assets.roots`; new configuration should use `assets.roots`. The `projectStructure` compatibility object supports only `assetRoots`.
 
+## Storybook Configuration
+
+Use the optional top-level `storybook` object in `project.emulsify.json` for
+Emulsify Core's Storybook settings. The boolean `registerDrupalTwigFilters`
+setting registers Drupal Twig filters in Storybook when set to `true`.
+
+```json
+{
+  "storybook": {
+    "registerDrupalTwigFilters": true
+  }
+}
+```
+
+Emulsify Core owns the settings in this object, so CLI validation allows
+additional keys inside `storybook`.
+
 ## System And Variant Configuration
 
 `emulsify system install` adds system and variant sections.
@@ -139,7 +156,7 @@ emulsify component create promo --directory base --type twig
 
 ## Validation
 
-The CLI validates project configuration with JSON Schema when loading `project.emulsify.json`. Invalid configuration causes commands to fail before installing or generating files.
+The CLI validates project configuration with JSON Schema when loading `project.emulsify.json`. Unknown top-level keys and other validation errors cause commands to fail before installing or generating files.
 
 Common validation issues:
 

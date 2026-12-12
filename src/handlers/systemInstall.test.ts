@@ -408,8 +408,8 @@ describe('systemInstall', () => {
     getAvailableSystemsMock.mockResolvedValue(availableSystems);
     getCachedItemCheckoutMock.mockResolvedValue('main');
     getRepositoryLatestTagMock.mockResolvedValue('v1.0.0');
-    installComponentFromCacheMock.mockResolvedValue(undefined);
-    installGeneralAssetsFromCacheMock.mockResolvedValue(undefined);
+    installComponentFromCacheMock.mockResolvedValue(0);
+    installGeneralAssetsFromCacheMock.mockResolvedValue(0);
     installDependenciesMock.mockResolvedValue('npm installed packages');
     spinnerMock.mockReturnValue(progress);
     readFileMock.mockResolvedValue('{\n  "name": "fixture"\n}\n');

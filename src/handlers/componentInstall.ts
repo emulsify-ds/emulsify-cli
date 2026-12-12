@@ -1,11 +1,11 @@
 import { pathExists } from 'fs-extra';
+import { dirname, join, relative } from 'path';
 import { confirm, select } from '@clack/prompts';
 import log from '../lib/log.js';
 import { markSessionMayHaveChanges, note } from '../lib/session.js';
 import { EMULSIFY_PROJECT_CONFIG_FILE } from '../lib/constants.js';
 import CliError from '../lib/CliError.js';
 import type { InstallComponentHandlerOptions } from '@emulsify-cli/handlers';
-import type { EmulsifyVariant } from '@emulsify-cli/config';
 import installComponentFromCache, {
   getComponentDestination,
 } from '../util/project/installComponentFromCache.js';
@@ -17,10 +17,17 @@ import {
   formatComponentNpmInstall,
   prepareComponentNpmInstall,
 } from '../util/project/installComponentNpmDependencies.js';
+import rewriteComponentIds, {
+  logComponentIdRewrites,
+} from '../util/project/rewriteComponentIds.js';
+import getCachedItemPath from '../util/cache/getCachedItemPath.js';
 import catchLater from '../util/catchLater.js';
 import findFileInCurrentPath from '../util/fs/findFileInCurrentPath.js';
 import { requireInteractiveTerminal, runPrompt } from '../util/prompt/index.js';
-import { withEmulsifySystem } from './hofs/withEmulsifySystem.js';
+import {
+  withEmulsifySystem,
+  type EmulsifySystemContext,
+} from './hofs/withEmulsifySystem.js';
 
 const INSTALL_ALL_COMPONENTS = Symbol('install all components');
 const MISSING_COMPONENT_INSTALL_TARGET_ERROR =
@@ -33,6 +40,7 @@ type ComponentInstallPlanItem = {
   destination: string;
   exists: boolean;
   action: string;
+  rewriteFiles: string[];
 };
 
 function getDryRunInstallAction(exists: boolean, force: boolean): string {
@@ -48,7 +56,7 @@ function getDryRunInstallAction(exists: boolean, force: boolean): string {
 }
 
 async function buildComponentInstallPlan(
-  variant: EmulsifyVariant,
+  { emulsifyConfig, systemConf, variantConf }: EmulsifySystemContext,
   componentNames: string[],
   rootComponentName: string | undefined,
   force: boolean,
@@ -63,11 +71,27 @@ async function buildComponentInstallPlan(
   const plan: ComponentInstallPlanItem[] = [];
   for (const componentName of componentNames) {
     const destination = getComponentDestination(
-      variant,
+      variantConf,
       componentName,
       projectConfigPath,
     );
     const exists = await pathExists(destination);
+    // Components use the same relative path in the system and project.
+    const source = getCachedItemPath({
+      bucket: 'systems',
+      itemPath: [
+        systemConf.name,
+        relative(dirname(projectConfigPath), destination),
+      ],
+      repository: emulsifyConfig.system.repository,
+      checkout: emulsifyConfig.system.checkout,
+    });
+    const { files } = await rewriteComponentIds(
+      source,
+      systemConf.name,
+      emulsifyConfig.project.machineName,
+      { dryRun: true },
+    );
 
     plan.push({
       name: componentName,
@@ -77,6 +101,9 @@ async function buildComponentInstallPlan(
       destination,
       exists,
       action: getDryRunInstallAction(exists, force),
+      rewriteFiles: files.map((file) =>
+        join(destination, relative(source, file)),
+      ),
     });
   }
 
@@ -100,6 +127,12 @@ function logComponentInstallDryRun(
         `    Destination: ${item.destination}`,
         `    Destination exists: ${item.exists ? 'yes' : 'no'}`,
         `    Real run would: ${item.action}`,
+        ...(item.rewriteFiles.length
+          ? [
+              '    Component ID rewrites:',
+              ...item.rewriteFiles.map((file) => `      - ${file}`),
+            ]
+          : []),
       ].join('\n'),
     )
     .join('\n');
@@ -152,10 +185,8 @@ export default async function componentInstall(
   }
 
   // Load the configured system and variant before resolving component installs.
-  const { systemConf, variantConf } = await withEmulsifySystem(
-    'install components',
-    { refresh },
-  );
+  const context = await withEmulsifySystem('install components', { refresh });
+  const { systemConf, variantConf } = context;
 
   if (needsSelection) {
     const selection = await runPrompt<ComponentInstallSelection>({
@@ -251,7 +282,7 @@ export default async function componentInstall(
       ? []
       : componentNames.filter((dependency) => dependency !== rootComponentName);
     const preview = await buildComponentInstallPlan(
-      variantConf,
+      context,
       componentNames,
       rootComponentName,
       Boolean(installAll || force),
@@ -298,10 +329,11 @@ export default async function componentInstall(
   const installedDeps: string[] = [];
   const failedDeps: string[] = [];
   const failureMessages: string[] = [];
+  let rewritten = 0;
 
   for (const [cname, isDependency, promise] of components) {
     try {
-      await promise;
+      rewritten += await promise;
       if (isDependency) {
         installedDeps.push(cname);
       } else {
@@ -318,6 +350,8 @@ export default async function componentInstall(
       }
     }
   }
+
+  logComponentIdRewrites(rewritten);
 
   if (installedDeps.length > 0) {
     const depList = installedDeps.map((d) => `  → ${d}`).join('\n');

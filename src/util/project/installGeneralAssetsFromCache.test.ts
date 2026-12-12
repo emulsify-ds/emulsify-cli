@@ -15,13 +15,13 @@ const projectConfigPath = join(projectRoot, EMULSIFY_PROJECT_CONFIG_FILE);
 const findFileMock = (findFileInCurrentPath as jest.Mock).mockReturnValue(
   projectConfigPath,
 );
-const copyItemMock = (copyItemFromCache as jest.Mock).mockResolvedValue(true);
+const copyItemMock = jest.mocked(copyItemFromCache);
 
 describe('installGeneralAssetsFromCache', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     findFileMock.mockReturnValue(projectConfigPath);
-    copyItemMock.mockResolvedValue(true);
+    copyItemMock.mockResolvedValue(0);
   });
 
   const system = {
@@ -75,8 +75,11 @@ describe('installGeneralAssetsFromCache', () => {
   });
 
   it('copies all general files and directories into the Emulsify project', async () => {
-    expect.assertions(2);
-    await installGeneralAssetsFromCache(system, variant);
+    expect.assertions(3);
+    copyItemMock.mockResolvedValueOnce(2).mockResolvedValueOnce(3);
+    await expect(installGeneralAssetsFromCache(system, variant)).resolves.toBe(
+      5,
+    );
     expect(copyItemMock).toHaveBeenNthCalledWith(
       1,
       'systems',

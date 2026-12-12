@@ -95,6 +95,17 @@
       },
       "additionalProperties": false
     },
+    "storybook": {
+      "type": "object",
+      "description": "Configures Emulsify Core's Storybook integration.",
+      "properties": {
+        "registerDrupalTwigFilters": {
+          "type": "boolean",
+          "description": "Whether Emulsify Core registers Drupal Twig filters in Storybook."
+        }
+      },
+      "additionalProperties": true
+    },
     "system": {
       "type": "object",
       "description": "Contains information about the Emulsify system this project is utilizing",

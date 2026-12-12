@@ -28,6 +28,15 @@ emulsify component i card
 
 The command installs the named component from the cached system into the project-relative directory defined by the selected variant structure.
 
+During installation, the CLI replaces the system name prefix in quoted
+component IDs with `project.machineName`. This applies to Drupal, WordPress,
+and generic (`project.platform: "none"`) projects with a compatible system
+variant. For example, `'emulsify-ui-kit:cta'` becomes `'my_theme:cta'` for the
+Drupal machine name `my_theme` or `'my-theme:cta'` for the WordPress machine
+name `my-theme`. The rewrite applies to single- and double-quoted IDs in
+`.twig`, `.js`, `.mjs`, `.md`, and `.mdx` files. When the CLI rewrites
+references, it reports how many it changed.
+
 In an interactive terminal, you can omit the name:
 
 ```bash
@@ -95,13 +104,14 @@ emulsify component install --all --dry-run
 
 Dry-run output includes:
 
-| Output             | Meaning                                                                         |
-| ------------------ | ------------------------------------------------------------------------------- |
-| Dependencies       | Components that will be installed because the target component depends on them. |
-| Destination        | Project path where each component would be copied.                              |
-| Destination exists | Whether the destination currently exists.                                       |
-| Real run would     | Whether the real command would copy, replace, or prompt.                        |
-| npm packages       | Packages that would be added, are already satisfied, or need attention.         |
+| Output                | Meaning                                                                         |
+| --------------------- | ------------------------------------------------------------------------------- |
+| Dependencies          | Components that will be installed because the target component depends on them. |
+| Destination           | Project path where each component would be copied.                              |
+| Destination exists    | Whether the destination currently exists.                                       |
+| Real run would        | Whether the real command would copy, replace, or prompt.                         |
+| Component ID rewrites | Destination files where component IDs would be rewritten.                       |
+| npm packages          | Packages that would be added, are already satisfied, or need attention.         |
 
 ## npm packages
 

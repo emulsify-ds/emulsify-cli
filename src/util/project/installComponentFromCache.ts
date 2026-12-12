@@ -52,14 +52,14 @@ export function getComponentDestination(
  * @param variant EmulsifyVariant object containing information about the component, where it lives, and how it should be installed.
  * @param componentName string name of the component that should be installed.
  * @param force if true, replaces an existing component (if any).
- * @returns
+ * @returns the number of rewritten component ID references.
  */
 export default async function installComponentFromCache(
   system: EmulsifySystem,
   variant: EmulsifyVariant,
   componentName: string,
   force = false,
-): Promise<void> {
+): Promise<number> {
   // Gather information about the current Emulsify project. If none exists,
   // throw an error.
   const path = findFileInCurrentPath(EMULSIFY_PROJECT_CONFIG_FILE);
