@@ -90,12 +90,17 @@ const sections: HelpSection[] = [
       {
         kind: 'option',
         label: '-f, --force',
-        description: 'Replace an existing destination',
+        description: 'Reinstall and keep project changes',
       },
       {
         kind: 'option',
         label: '-y, --yes',
         description: 'Accept npm packages without prompting',
+      },
+      {
+        kind: 'option',
+        label: '--discard-changes',
+        description: 'Confirm replacing changed files',
       },
       {
         kind: 'option',
@@ -208,6 +213,16 @@ const sections: HelpSection[] = [
         description: 'Report npm packages without installing them',
       },
       {
+        kind: 'option',
+        label: '--skin <name|none>',
+        description: 'Choose a skin for the system install',
+      },
+      {
+        kind: 'option',
+        label: '--themes <selection>',
+        description: 'Choose all, none, or comma-separated themes',
+      },
+      {
         kind: 'command',
         label: 'system detach',
         description: 'Detach the system and keep project components',
@@ -236,6 +251,21 @@ const sections: HelpSection[] = [
         kind: 'option',
         label: '--dry-run',
         description: 'Preview files and Git setup',
+      },
+    ],
+  },
+  {
+    heading: 'DESIGN',
+    rows: [
+      {
+        kind: 'command',
+        label: 'skin list | use | add | remove',
+        description: 'Manage the installed system’s skins',
+      },
+      {
+        kind: 'command',
+        label: 'theme list | add | remove',
+        description: 'Manage the installed system’s themes',
       },
     ],
   },

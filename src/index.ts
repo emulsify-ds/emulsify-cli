@@ -11,6 +11,7 @@ import componentInstall from './handlers/componentInstall.js';
 import componentCreate from './handlers/componentCreate.js';
 import componentEjectTemplates from './handlers/componentEjectTemplates.js';
 import { skinAdd, skinList, skinRemove, skinUse } from './handlers/skin.js';
+import { themeAdd, themeList, themeRemove } from './handlers/theme.js';
 import audit from './handlers/audit.js';
 import cacheClear from './handlers/cacheClear.js';
 import CliError from './lib/CliError.js';
@@ -322,6 +323,28 @@ skin
   .command('remove <name>')
   .description('Remove an inactive, unmodified skin')
   .action(withSession('emulsify skin remove', skinRemove));
+
+const theme = program
+  .command('theme')
+  .description('Manage themes for the installed system');
+theme
+  .command('list')
+  .description('List installed and available themes')
+  .action(withSession('emulsify theme list', themeList));
+theme
+  .command('add <name...>')
+  .description('Install one or more themes')
+  .option(
+    '--discard-changes',
+    'Replace or delete changed project files after confirmation.',
+  )
+  .option('-y, --yes', 'Confirm discarding the listed project changes.')
+  .action(withSession('emulsify theme add', themeAdd));
+theme
+  .command('remove [name...]')
+  .description('Remove one or more unmodified themes')
+  .option('--all', 'Remove all installed system themes.')
+  .action(withSession('emulsify theme remove', themeRemove));
 
 // Cache sub-commands.
 const cache = program
