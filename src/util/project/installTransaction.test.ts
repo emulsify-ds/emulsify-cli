@@ -1,0 +1,635 @@
+import { createHash } from 'node:crypto';
+import * as fs from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import {
+  readInstallLock,
+  runInstallTransaction,
+} from './installTransaction.js';
+
+jest.unmock('fs');
+jest.mock('node:fs/promises', () => {
+  const actual = jest.requireActual<typeof fs>('node:fs/promises');
+  return { ...actual, rename: jest.fn(actual.rename), rm: jest.fn(actual.rm) };
+});
+
+const realFs = jest.requireActual<typeof fs>('node:fs/promises');
+const rename = jest.mocked(fs.rename);
+const rm = jest.mocked(fs.rm);
+const lockName = 'emulsify.lock.json';
+let fixture: string;
+let projectRoot: string;
+let repositoryRoot: string;
+
+async function write(
+  root: string,
+  file: string,
+  contents: string,
+): Promise<void> {
+  const path = join(root, file);
+  await fs.mkdir(dirname(path), { recursive: true });
+  await fs.writeFile(path, contents);
+}
+
+function item(from: string, to = from, owner = 'component:cta') {
+  return {
+    source: join(repositoryRoot, from),
+    destination: join(projectRoot, to),
+    owner,
+  };
+}
+
+function install(
+  options: Partial<Parameters<typeof runInstallTransaction>[0]> = {},
+) {
+  return runInstallTransaction({
+    projectRoot,
+    repositoryRoot,
+    repository: 'https://example.test/system.git',
+    checkout: 'v1.0.0',
+    systemName: 'system',
+    machineName: 'project',
+    items: [item('cta')],
+    ...options,
+  });
+}
+
+const read = (path: string) => fs.readFile(join(projectRoot, path), 'utf8');
+
+beforeEach(async () => {
+  rename.mockImplementation(realFs.rename);
+  rm.mockImplementation(realFs.rm);
+  fixture = await fs.mkdtemp(join(tmpdir(), 'emulsify-install-test-'));
+  projectRoot = join(fixture, 'project');
+  repositoryRoot = join(fixture, 'cache');
+  await Promise.all([fs.mkdir(projectRoot), fs.mkdir(repositoryRoot)]);
+});
+
+afterEach(async () => {
+  await realFs.rm(fixture, { recursive: true, force: true });
+});
+
+it('sorts file paths, records SHA-256 of rewritten contents, and leaves matching files untouched', async () => {
+  expect(await readInstallLock(projectRoot)).toBeUndefined();
+  await write(repositoryRoot, 'cta/z.twig', "{{ include('system:cta') }}\n");
+  await write(repositoryRoot, 'cta/a.txt', 'still plain');
+  const first = await install();
+  expect(first.rewritten).toBe(1);
+  expect(first.rewriteFiles).toEqual(['cta/z.twig']);
+  const rewritten = "{{ include('project:cta') }}\n";
+  expect(await read('cta/z.twig')).toBe(rewritten);
+  const source = await read(lockName);
+  expect(JSON.parse(source)).toEqual({
+    repository: 'https://example.test/system.git',
+    checkout: 'v1.0.0',
+    installedOwners: ['component:cta'],
+    files: {
+      'cta/a.txt': {
+        sha256: createHash('sha256').update('still plain').digest('hex'),
+        owners: ['component:cta'],
+        source: 'cta/a.txt',
+      },
+      'cta/z.twig': {
+        sha256: createHash('sha256').update(rewritten).digest('hex'),
+        owners: ['component:cta'],
+        source: 'cta/z.twig',
+      },
+    },
+  });
+  expect(source.indexOf('cta/a.txt')).toBeLessThan(
+    source.indexOf('cta/z.twig'),
+  );
+  const second = await install();
+  expect(second.rewritten).toBe(0);
+  expect(second.files.map(({ action }) => action)).toEqual(['skip', 'skip']);
+  expect(await read(lockName)).toBe(source);
+  expect(await fs.readdir(projectRoot)).toEqual(['cta', lockName].sort());
+});
+
+it('uses the same dry-run decisions for changed, missing, new, matching, and removed files', async () => {
+  for (const name of [
+    'edited.twig',
+    'missing.txt',
+    'old.txt',
+    'removed-local.txt',
+    'replace.txt',
+  ]) {
+    await write(repositoryRoot, `cta/${name}`, `old ${name}`);
+  }
+  await install();
+  const lock = await readInstallLock(projectRoot);
+  await fs.unlink(join(projectRoot, 'cta/missing.txt'));
+  await fs.unlink(join(repositoryRoot, 'cta/old.txt'));
+  await fs.unlink(join(repositoryRoot, 'cta/removed-local.txt'));
+  await write(projectRoot, 'cta/removed-local.txt', 'local copy');
+  await write(projectRoot, 'cta/edited.twig', "{{ include('system:local') }}");
+  await write(projectRoot, 'cta/local.txt', 'from project');
+  await write(projectRoot, 'cta/matching.txt', 'the same');
+  await write(repositoryRoot, 'cta/edited.twig', "{{ include('system:new') }}");
+  await write(repositoryRoot, 'cta/local.txt', 'from system');
+  await write(repositoryRoot, 'cta/matching.txt', 'the same');
+  await write(repositoryRoot, 'cta/new.txt', 'new file');
+  await write(repositoryRoot, 'cta/replace.txt', 'changed upstream');
+
+  const expected = [
+    ['cta/edited.twig', 'keep'],
+    ['cta/local.txt', 'keep'],
+    ['cta/matching.txt', 'skip'],
+    ['cta/missing.txt', 'restore'],
+    ['cta/new.txt', 'replace'],
+    ['cta/old.txt', 'delete'],
+    ['cta/removed-local.txt', 'keep'],
+    ['cta/replace.txt', 'replace'],
+  ];
+  const pairs = ({ files }: Awaited<ReturnType<typeof install>>) =>
+    files.map(({ path, action }) => [path, action]);
+  const preview = await install({ dryRun: true, checkout: 'v1.1.0' });
+  expect(pairs(preview)).toEqual(expected);
+  expect(preview.rewritten).toBe(0);
+  expect(preview.files[0].source).toBe(
+    join(repositoryRoot, 'cta', 'edited.twig'),
+  );
+  expect(await readInstallLock(projectRoot)).toEqual(lock);
+  expect(await read('cta/old.txt')).toBe('old old.txt');
+  await expect(read('cta/missing.txt')).rejects.toMatchObject({
+    code: 'ENOENT',
+  });
+
+  const result = await install({ checkout: 'v1.1.0' });
+  expect(pairs(result)).toEqual(expected);
+  expect(await read('cta/edited.twig')).toBe("{{ include('system:local') }}");
+  expect(await read('cta/local.txt')).toBe('from project');
+  expect(await read('cta/missing.txt')).toBe('old missing.txt');
+  expect(await read('cta/new.txt')).toBe('new file');
+  expect(await read('cta/removed-local.txt')).toBe('local copy');
+  expect(await read('cta/replace.txt')).toBe('changed upstream');
+  await expect(read('cta/old.txt')).rejects.toMatchObject({ code: 'ENOENT' });
+  const after = await readInstallLock(projectRoot);
+  expect(after?.checkout).toBe('v1.1.0');
+  expect(after?.files['cta/edited.twig']).toEqual(
+    lock?.files['cta/edited.twig'],
+  );
+  expect(after?.files['cta/local.txt']).toBeUndefined();
+  expect(after?.files['cta/matching.txt']).toBeDefined();
+
+  const confirmDiscard = jest.fn(async () => false);
+  expect(await install({ discardChanges: true, confirmDiscard })).toMatchObject(
+    { cancelled: true },
+  );
+  expect(confirmDiscard).toHaveBeenCalledWith(
+    expect.arrayContaining([
+      expect.objectContaining({ action: 'keep', path: 'cta/edited.twig' }),
+      expect.objectContaining({
+        action: 'keep',
+        path: 'cta/removed-local.txt',
+      }),
+    ]),
+  );
+  expect(await readInstallLock(projectRoot)).toEqual(after);
+
+  expect(
+    await install({ discardChanges: true, confirmDiscard: async () => true }),
+  ).toMatchObject({
+    rewritten: 1,
+    rewriteFiles: ['cta/edited.twig'],
+  });
+  expect(await read('cta/edited.twig')).toBe("{{ include('project:new') }}");
+  expect(await read('cta/local.txt')).toBe('from system');
+  await expect(read('cta/removed-local.txt')).rejects.toMatchObject({
+    code: 'ENOENT',
+  });
+});
+
+it('releases shared files only when the last owner is removed and refuses modified or local package files', async () => {
+  await write(repositoryRoot, 'skins/classic/skin.json', 'classic');
+  await write(repositoryRoot, 'fonts/shared.woff2', 'shared font');
+  const packageItem = item('skins/classic', 'skins/classic', 'skin:classic');
+  const sharedClassic = item('fonts/shared.woff2', undefined, 'skin:classic');
+  const sharedOther = item('fonts/shared.woff2', undefined, 'skin:other');
+  await install({
+    items: [packageItem, sharedClassic, sharedOther],
+    installOwners: ['skin:empty'],
+  });
+  let lock = await readInstallLock(projectRoot);
+  expect(lock?.installedOwners).toEqual([
+    'skin:classic',
+    'skin:empty',
+    'skin:other',
+  ]);
+  expect(lock?.files['fonts/shared.woff2'].owners).toEqual([
+    'skin:classic',
+    'skin:other',
+  ]);
+
+  const removal = {
+    items: [],
+    uninstallOwners: ['skin:classic'],
+    refuseChanged: true,
+    protectUntrackedAt: [packageItem.destination],
+  };
+
+  await write(projectRoot, 'skins/classic/skin.json', 'edited');
+  await write(projectRoot, 'skins/classic/local.css', 'new');
+  await expect(install(removal)).rejects.toThrow(
+    /skins\/classic\/local.css[\s\S]*skins\/classic\/skin.json/,
+  );
+  expect(await readInstallLock(projectRoot)).toEqual(lock);
+  await write(projectRoot, 'skins/classic/skin.json', 'classic');
+  await fs.unlink(join(projectRoot, 'skins/classic/local.css'));
+  await write(projectRoot, 'fonts/shared.woff2', 'edited font');
+  await install(removal);
+  expect(await read('fonts/shared.woff2')).toBe('edited font');
+  await expect(fs.stat(packageItem.destination)).rejects.toMatchObject({
+    code: 'ENOENT',
+  });
+  lock = await readInstallLock(projectRoot);
+  expect(lock?.installedOwners).toEqual(['skin:empty', 'skin:other']);
+  expect(lock?.files['fonts/shared.woff2'].owners).toEqual(['skin:other']);
+  await expect(
+    install({
+      items: [],
+      uninstallOwners: ['skin:other'],
+      refuseChanged: true,
+    }),
+  ).rejects.toThrow('fonts/shared.woff2');
+  await write(projectRoot, 'fonts/shared.woff2', 'shared font');
+  await install({
+    items: [],
+    uninstallOwners: ['skin:other'],
+    refuseChanged: true,
+  });
+  expect(await fs.readdir(projectRoot)).toEqual([lockName]);
+});
+
+it('rolls back installed files, config, and package.json when replacing the lock fails', async () => {
+  const config = '{"system":{"checkout":"v1"}}\n';
+  const updatedConfig = '{"system":{"checkout":"v2"}}\n';
+  const pkg = '{"name":"emulsify-test"}\n';
+  const updatedPkg =
+    '{"name":"emulsify-test","dependencies":{"any":"1.0.0"}}\n';
+  await write(repositoryRoot, 'cta/edited.txt', 'old file');
+  await write(repositoryRoot, 'cta/delete.txt', 'old deleted file');
+  await write(projectRoot, 'project.emulsify.json', config);
+  await write(projectRoot, 'package.json', pkg);
+  await install();
+
+  const previous = await read(lockName);
+  await fs.unlink(join(repositoryRoot, 'cta/delete.txt'));
+  await write(repositoryRoot, 'cta/edited.txt', 'incoming replacement');
+  await write(repositoryRoot, 'cta/new/nested.css', 'incoming folder');
+  rename.mockImplementation(async (from, to) => {
+    if (String(to).endsWith(lockName)) {
+      expect(await read('project.emulsify.json')).toBe(updatedConfig);
+      expect(await read('package.json')).toBe(updatedPkg);
+      expect(await read('cta/new/nested.css')).toBe('incoming folder');
+      throw new Error('Injected lock replace failure');
+    }
+    return realFs.rename(from, to);
+  });
+
+  await expect(
+    install({
+      checkout: 'v2.0.0',
+      projectWrites: [
+        {
+          path: join(projectRoot, 'project.emulsify.json'),
+          contents: updatedConfig,
+          expectedContents: config,
+        },
+        {
+          path: join(projectRoot, 'package.json'),
+          contents: updatedPkg,
+          expectedContents: pkg,
+        },
+      ],
+    }),
+  ).rejects.toThrow('Injected lock replace failure');
+
+  expect(await read('cta/delete.txt')).toBe('old deleted file');
+  expect(await read('cta/edited.txt')).toBe('old file');
+  expect(await read('project.emulsify.json')).toBe(config);
+  expect(await read('package.json')).toBe(pkg);
+  expect(await read(lockName)).toBe(previous);
+  expect(await fs.readdir(join(projectRoot, 'cta'))).toEqual([
+    'delete.txt',
+    'edited.txt',
+  ]);
+  expect(await fs.readdir(projectRoot)).toEqual(
+    ['cta', lockName, 'package.json', 'project.emulsify.json'].sort(),
+  );
+});
+
+it('cancels an install without changing anything if prepared project metadata or the lock is stale', async () => {
+  await write(repositoryRoot, 'cta/content.txt', 'incoming');
+  await write(projectRoot, 'package.json', '{"name":"new"}');
+  await expect(
+    install({
+      projectWrites: [
+        {
+          path: join(projectRoot, 'package.json'),
+          expectedContents: '{"name":"old"}',
+          contents: '{"name":"old","dependencies":{"any":"1.0.0"}}',
+        },
+      ],
+    }),
+  ).rejects.toThrow('changed while preparing the install');
+  expect(await fs.readdir(projectRoot)).toEqual(['package.json']);
+
+  await install();
+  await expect(install({ expectedLock: null })).rejects.toThrow(
+    'install lock changed',
+  );
+  const expectedLock = await readInstallLock(projectRoot);
+  await expect(install({ items: [], expectedLock })).resolves.toMatchObject({
+    files: [],
+  });
+});
+
+it('changes system provenance without blessing edited files or giving the new system ownership of old packages', async () => {
+  await write(repositoryRoot, 'cta/version.txt', 'system 1');
+  await write(repositoryRoot, 'old-package/skin.json', 'original');
+  await install({
+    items: [item('cta'), item('old-package', undefined, 'skin:classic')],
+  });
+  await write(projectRoot, 'cta/version.txt', 'local edit');
+  await write(repositoryRoot, 'cta/version.txt', 'system 2');
+  const result = await install({
+    repository: 'https://example.test/different.git',
+  });
+  expect(result.files).toEqual([
+    expect.objectContaining({ path: 'cta/version.txt', action: 'keep' }),
+  ]);
+  expect(await read('cta/version.txt')).toBe('local edit');
+  expect(await read('old-package/skin.json')).toBe('original');
+  expect(await readInstallLock(projectRoot)).toMatchObject({
+    repository: 'https://example.test/different.git',
+    installedOwners: ['component:cta'],
+    files: {
+      'cta/version.txt': { owners: ['component:cta'] },
+      'old-package/skin.json': { owners: [] },
+    },
+  });
+});
+
+it.each([
+  ['invalid JSON', '{'],
+  ['missing fields', '{}'],
+  [
+    'escaping path',
+    JSON.stringify({
+      repository: 'system',
+      checkout: 'main',
+      installedOwners: [],
+      files: { '../outside': { sha256: '0'.repeat(64), owners: [] } },
+    }),
+  ],
+  [
+    'wrong hash',
+    JSON.stringify({
+      repository: 'system',
+      checkout: 'main',
+      installedOwners: [],
+      files: { 'cta/file': { sha256: '123', owners: [] } },
+    }),
+  ],
+])('rejects malformed lock data (%s)', async (_label, data) => {
+  await write(projectRoot, lockName, data);
+  await expect(readInstallLock(projectRoot)).rejects.toThrow(
+    'Invalid install lock',
+  );
+});
+
+it('declines writes when another install holds the project guard', async () => {
+  await write(projectRoot, '.emulsify-install-running', '');
+  await expect(install()).rejects.toThrow('Another Emulsify install');
+  expect(await fs.readdir(projectRoot)).toEqual(['.emulsify-install-running']);
+});
+
+it('rejects missing sources, conflicts and reserved destinations before making changes', async () => {
+  await expect(install()).rejects.toThrow('Cannot find cached install source');
+  await write(repositoryRoot, 'a', 'first');
+  await write(repositoryRoot, 'b', 'ambiguous');
+  await expect(
+    install({ items: [item('a', 'dest'), item('b', 'dest')] }),
+  ).rejects.toThrow('supplies different files');
+  await expect(
+    install({ items: [item('a', 'project.emulsify.json')] }),
+  ).rejects.toThrow('reserved project path');
+  await expect(
+    install({
+      items: [item('a', 'package.json')],
+      projectWrites: [
+        { path: join(projectRoot, 'package.json'), contents: 'new' },
+      ],
+    }),
+  ).rejects.toThrow('--skip-npm');
+  await expect(install({ items: [item('a', '.git/config')] })).rejects.toThrow(
+    'reserved project path',
+  );
+  await expect(install({ items: [item('a', '../external')] })).rejects.toThrow(
+    'outside the expected root',
+  );
+  expect(await fs.readdir(projectRoot)).toEqual([]);
+});
+
+const posixOnly = process.platform === 'win32' ? it.skip : it;
+posixOnly(
+  'keeps local symlinks and never follows links out of the cache or the project',
+  async () => {
+    const external = join(fixture, 'external');
+    await write(fixture, 'external/secret.txt', 'outside');
+    await write(repositoryRoot, 'cta/content.txt', 'source');
+    await fs.symlink(external, join(projectRoot, 'cta'));
+    await expect(install()).rejects.toThrow('symbolic link');
+    expect(await fs.readdir(external)).toEqual(['secret.txt']);
+    await fs.unlink(join(projectRoot, 'cta'));
+    await fs.mkdir(join(projectRoot, 'cta'));
+    await fs.symlink(
+      join(external, 'secret.txt'),
+      join(projectRoot, 'cta/content.txt'),
+    );
+    expect((await install()).files[0].action).toBe('keep');
+    expect(await read('cta/content.txt')).toBe('outside');
+    expect((await install({ discardChanges: true })).files[0].action).toBe(
+      'replace',
+    );
+    expect(await read('cta/content.txt')).toBe('source');
+
+    await fs.symlink('content.txt', join(repositoryRoot, 'cta/link.txt'));
+    await install();
+    expect(await read('cta/link.txt')).toBe('source');
+    expect((await fs.lstat(join(projectRoot, 'cta/link.txt'))).isFile()).toBe(
+      true,
+    );
+
+    await fs.symlink(
+      join(external, 'secret.txt'),
+      join(repositoryRoot, 'cta/leak.txt'),
+    );
+    await expect(install()).rejects.toThrow('outside the expected root');
+    expect(await fs.readFile(join(external, 'secret.txt'), 'utf8')).toBe(
+      'outside',
+    );
+  },
+);
+
+it('rejects a second system source for a shared destination, and allows updating the original source', async () => {
+  await write(repositoryRoot, 'fonts/shared.woff2', 'shared font');
+  await write(repositoryRoot, 'fonts/other.woff2', 'different font');
+  const classic = item('fonts/shared.woff2', undefined, 'skin:classic');
+  await install({ items: [classic] });
+  const lock = await read(lockName);
+  const collision = item(
+    'fonts/other.woff2',
+    'fonts/shared.woff2',
+    'skin:other',
+  );
+  await expect(install({ items: [collision] })).rejects.toThrow(
+    'already use a different system file',
+  );
+  expect(await read('fonts/shared.woff2')).toBe('shared font');
+  expect(await read(lockName)).toBe(lock);
+  await write(repositoryRoot, 'fonts/shared.woff2', 'updated font');
+  await install({
+    items: [item('fonts/shared.woff2', undefined, 'skin:other')],
+  });
+  expect(await read('fonts/shared.woff2')).toBe('updated font');
+  expect(
+    (await readInstallLock(projectRoot))?.files['fonts/shared.woff2'].owners,
+  ).toEqual(['skin:classic', 'skin:other']);
+});
+
+it('retains the old baseline on an edited file from a retired owner for later explicit discard', async () => {
+  await write(repositoryRoot, 'retired/code.twig', 'before edit');
+  await install({ items: [item('retired', undefined, 'component:retired')] });
+  const original = await readInstallLock(projectRoot);
+  await write(projectRoot, 'retired/code.twig', 'after edit');
+  const retire = { items: [], uninstallOwners: ['component:retired'] };
+  expect((await install(retire)).files).toEqual([
+    { path: 'retired/code.twig', action: 'keep' },
+  ]);
+  const current = await readInstallLock(projectRoot);
+  expect(current?.installedOwners).toEqual([]);
+  expect(current?.files['retired/code.twig']).toEqual(
+    original?.files['retired/code.twig'],
+  );
+  await install({ ...retire, discardChanges: true });
+  expect((await readInstallLock(projectRoot))?.files).toEqual({});
+  expect(await fs.readdir(projectRoot)).toEqual([lockName]);
+});
+
+it('accepts a package.json guard only when the system import leaves the manifest as-is', async () => {
+  const original = '{"name":"system-project"}';
+  const edited = '{"name":"local-project"}';
+  const updated = '{"name":"updated-project"}';
+  const manifest = 'package.json';
+  const items = [item(manifest, manifest, 'asset:package')];
+  const protectManifest = (contents: string) => [
+    {
+      path: join(projectRoot, manifest),
+      expectedContents: contents,
+      contents,
+    },
+  ];
+
+  await write(repositoryRoot, manifest, original);
+  await write(projectRoot, manifest, original);
+  expect(
+    (await install({ items, projectWrites: protectManifest(original) }))
+      .files[0].action,
+  ).toBe('skip');
+  await expect(
+    install({
+      items,
+      projectWrites: [{ ...protectManifest(original)[0], contents: edited }],
+    }),
+  ).rejects.toThrow('--skip-npm');
+  await write(repositoryRoot, manifest, updated);
+  await expect(
+    install({ items, projectWrites: protectManifest(original) }),
+  ).rejects.toThrow('--skip-npm');
+  expect(await read(manifest)).toBe(original);
+
+  await write(projectRoot, manifest, edited);
+  expect(
+    (await install({ items, projectWrites: protectManifest(edited) })).files[0]
+      .action,
+  ).toBe('keep');
+  expect(await read(manifest)).toBe(edited);
+
+  await write(projectRoot, manifest, original);
+  await expect(
+    install({
+      items: [],
+      uninstallOwners: ['asset:package'],
+      projectWrites: protectManifest(original),
+    }),
+  ).rejects.toThrow('--skip-npm');
+  expect(await read(manifest)).toBe(original);
+});
+
+it('requires declared directories and files to match the cached source shape', async () => {
+  await write(repositoryRoot, 'skin/skin.json', 'skin metadata');
+  await expect(
+    install({
+      items: [{ ...item('skin/skin.json'), kind: 'directory' }],
+    }),
+  ).rejects.toThrow('to be a directory');
+  await expect(
+    install({
+      items: [{ ...item('skin'), kind: 'file' }],
+    }),
+  ).rejects.toThrow('to be a file');
+  expect(await fs.readdir(projectRoot)).toEqual([]);
+  await expect(
+    install({
+      items: [{ ...item('skin'), kind: 'directory' }],
+    }),
+  ).resolves.toMatchObject({
+    files: [{ action: 'replace', path: 'skin/skin.json' }],
+  });
+});
+
+it('keeps assets shared by a project skin while retiring the last system owner', async () => {
+  await write(repositoryRoot, 'assets/shared/font.css', 'upstream');
+  await write(repositoryRoot, 'assets/single/icon.svg', 'upstream');
+  const owner = 'skin:classic';
+  await install({ items: [item('assets', undefined, owner)] });
+  const before = await readInstallLock(projectRoot);
+  await write(projectRoot, 'assets/shared/font.css', 'edited font');
+  await write(projectRoot, 'assets/shared/local.css', 'project asset');
+  const result = await install({
+    items: [],
+    uninstallOwners: [owner],
+    preservePaths: [join(projectRoot, 'assets/shared')],
+    protectUntrackedAt: [join(projectRoot, 'assets')],
+    refuseChanged: true,
+  });
+  expect(result.files).toEqual([
+    { action: 'delete', path: 'assets/single/icon.svg' },
+  ]);
+  expect(await read('assets/shared/font.css')).toBe('edited font');
+  expect(await read('assets/shared/local.css')).toBe('project asset');
+  expect(await readInstallLock(projectRoot)).toMatchObject({
+    installedOwners: [],
+    files: {
+      'assets/shared/font.css': {
+        ...before?.files['assets/shared/font.css'],
+        owners: [],
+      },
+    },
+  });
+});
+
+it('warns on staging cleanup failure after an install has committed', async () => {
+  await write(repositoryRoot, 'cta/file.txt', 'system version');
+  rm.mockRejectedValueOnce(new Error('staging cleanup failed'));
+  await expect(install()).resolves.toMatchObject({
+    files: [{ action: 'replace', path: 'cta/file.txt' }],
+  });
+  expect(await read('cta/file.txt')).toBe('system version');
+  expect(await readInstallLock(projectRoot)).toBeDefined();
+  expect(await fs.readdir(projectRoot)).not.toContain(
+    '.emulsify-install-running',
+  );
+});

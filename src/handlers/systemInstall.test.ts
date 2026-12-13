@@ -7,20 +7,18 @@ jest.mock('../util/system/getAvailableSystems', () => jest.fn());
 jest.mock('../util/cache/cloneIntoCache', () => jest.fn());
 jest.mock('../util/cache/getCachedItemCheckout', () => jest.fn());
 jest.mock('../util/getRepositoryLatestTag', () => jest.fn());
-jest.mock('../util/project/installComponentFromCache', () => ({
-  __esModule: true,
-  ...jest.requireActual('../util/project/installComponentFromCache'),
-  default: jest.fn(),
+jest.mock('../util/project/installTransaction', () => ({
+  readInstallLock: jest.fn(),
+  runInstallTransaction: jest.fn(),
 }));
-jest.mock('../util/project/installGeneralAssetsFromCache', () => jest.fn());
 jest.mock('../util/project/installDependencies', () => jest.fn());
 jest.mock('../util/cache/getJsonFromCachedFile', () => jest.fn());
-jest.mock('../util/project/setEmulsifyConfig', () => jest.fn());
 jest.mock('../util/project/getEmulsifyConfig', () => jest.fn());
 jest.mock('../util/fs/findFileInCurrentPath', () => jest.fn());
 jest.mock('../util/fs/executeScript', () => jest.fn());
 jest.mock('../lib/session', () => ({
   __esModule: true,
+  markSessionMayHaveChanges: jest.fn(),
   note: jest.fn(),
   onAbort: jest.fn(() => () => undefined),
   spinner: jest.fn(),
@@ -56,11 +54,9 @@ import getAvailableSystems from '../util/system/getAvailableSystems.js';
 import cloneIntoCache from '../util/cache/cloneIntoCache.js';
 import getCachedItemCheckout from '../util/cache/getCachedItemCheckout.js';
 import getRepositoryLatestTag from '../util/getRepositoryLatestTag.js';
-import installComponentFromCache from '../util/project/installComponentFromCache.js';
-import installGeneralAssetsFromCache from '../util/project/installGeneralAssetsFromCache.js';
+import { runInstallTransaction } from '../util/project/installTransaction.js';
 import installDependencies from '../util/project/installDependencies.js';
 import getJsonFromCachedFile from '../util/cache/getJsonFromCachedFile.js';
-import setEmulsifyConfig from '../util/project/setEmulsifyConfig.js';
 import getEmulsifyConfig from '../util/project/getEmulsifyConfig.js';
 import findFileInCurrentPath from '../util/fs/findFileInCurrentPath.js';
 import executeScript from '../util/fs/executeScript.js';
@@ -76,27 +72,14 @@ const cloneIntoCacheMock = cloneIntoCache as jest.Mock;
 const cloneSystemMock = jest.fn();
 const getCachedItemCheckoutMock = getCachedItemCheckout as jest.Mock;
 const getRepositoryLatestTagMock = getRepositoryLatestTag as jest.Mock;
-const installComponentFromCacheMock = installComponentFromCache as jest.Mock;
-const installGeneralAssetsFromCacheMock =
-  installGeneralAssetsFromCache as jest.Mock;
+const installMock = jest.mocked(runInstallTransaction);
 const installDependenciesMock = jest.mocked(installDependencies);
 const getJsonFromCachedFileMock = getJsonFromCachedFile as jest.Mock;
-const setEmulsifyConfigMock = setEmulsifyConfig as jest.Mock;
 const getEmulsifyConfigMock = getEmulsifyConfig as jest.Mock;
 const findFileInCurrentPathMock = findFileInCurrentPath as jest.Mock;
 const executeScriptMock = executeScript as jest.Mock;
 const existsSyncMock = fs.existsSync as jest.Mock;
 const readFileMock = jest.mocked(fs.promises.readFile);
-const statMock = jest.mocked(fs.promises.stat);
-const openMock = jest.mocked(fs.promises.open);
-const writeFileMock = jest.fn();
-const temporaryFileHandle = {
-  writeFile: writeFileMock,
-  chmod: jest.fn(),
-  sync: jest.fn(),
-  close: jest.fn(),
-} as unknown as Awaited<ReturnType<typeof fs.promises.open>>;
-const renameMock = jest.mocked(fs.promises.rename);
 const noteMock = note as jest.Mock;
 const spinnerMock = spinner as jest.Mock;
 const progress = { start: jest.fn(), stop: jest.fn(), error: jest.fn() };
@@ -395,6 +378,30 @@ describe('formatSystemInstallReview', () => {
   });
 });
 
+function getProjectWrite(path: string) {
+  return installMock.mock.calls[0]?.[0].projectWrites?.find(
+    (write) => write.path === path,
+  );
+}
+
+function plannedConfig() {
+  const projectWrite = getProjectWrite(projectConfigPath);
+  expect(projectWrite).toBeDefined();
+  const { system, variant } = JSON.parse(projectWrite!.contents);
+  return { system, variant };
+}
+
+function expectComponents(...names: string[]) {
+  const { items, repositoryRoot } = installMock.mock.calls[0][0];
+  expect(items.filter(({ owner }) => owner.startsWith('component:'))).toEqual(
+    names.map((name) => ({
+      owner: `component:${name}`,
+      source: join(repositoryRoot, 'components', '00-base', name),
+      destination: join(projectRoot, 'components', '00-base', name),
+    })),
+  );
+}
+
 describe('systemInstall', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -408,15 +415,19 @@ describe('systemInstall', () => {
     getAvailableSystemsMock.mockResolvedValue(availableSystems);
     getCachedItemCheckoutMock.mockResolvedValue('main');
     getRepositoryLatestTagMock.mockResolvedValue('v1.0.0');
-    installComponentFromCacheMock.mockResolvedValue(0);
-    installGeneralAssetsFromCacheMock.mockResolvedValue(0);
+    installMock.mockResolvedValue({
+      files: [],
+      rewritten: 0,
+      rewriteFiles: [],
+    });
     installDependenciesMock.mockResolvedValue('npm installed packages');
     spinnerMock.mockReturnValue(progress);
-    readFileMock.mockResolvedValue('{\n  "name": "fixture"\n}\n');
-    statMock.mockResolvedValue({ mode: 0o100644 } as fs.Stats);
-    openMock.mockResolvedValue(temporaryFileHandle);
+    readFileMock.mockImplementation(async (path) =>
+      path === projectConfigPath
+        ? JSON.stringify(await getEmulsifyConfigMock.mock.results[0].value)
+        : '{"name":"fixture"}',
+    );
     getJsonFromCachedFileMock.mockResolvedValue(system);
-    setEmulsifyConfigMock.mockResolvedValue(undefined);
     getEmulsifyConfigMock.mockResolvedValue(projectConfig);
     // A found project config plus an existing hook covers the optional hook branch.
     findFileInCurrentPathMock.mockReturnValue(projectConfigPath);
@@ -489,7 +500,7 @@ describe('systemInstall', () => {
     });
     expect(logMock).toHaveBeenCalledWith('info', wizardStep(1));
     expect(cloneIntoCacheMock).not.toHaveBeenCalled();
-    expect(setEmulsifyConfigMock).not.toHaveBeenCalled();
+    expect(installMock).not.toHaveBeenCalled();
   });
 
   it('walks a built-in system through all four guided steps and reviews Essentials', async () => {
@@ -550,7 +561,7 @@ describe('systemInstall', () => {
       repository: 'https://github.com/emulsify-ds/compound.git',
       checkout: 'v1.0.0',
     });
-    expect(setEmulsifyConfigMock).toHaveBeenCalledWith({
+    expect(plannedConfig()).toEqual({
       system: {
         repository: 'https://github.com/emulsify-ds/compound.git',
         checkout: 'v1.0.0',
@@ -560,12 +571,18 @@ describe('systemInstall', () => {
         structureImplementations: variant.structureImplementations,
       },
     });
-    expect(installComponentFromCacheMock).toHaveBeenCalledTimes(1);
-    expect(installComponentFromCacheMock).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'compound' }),
-      guidedVariant,
-      'button',
-      true,
+    expectComponents('button');
+    expect(installMock.mock.calls[0][0].items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          owner: 'directory:fonts',
+          destination: join(projectRoot, 'assets', 'fonts'),
+        }),
+        expect.objectContaining({
+          owner: 'file:tokens',
+          destination: join(projectRoot, 'styles', 'tokens.css'),
+        }),
+      ]),
     );
     expect(logMock).toHaveBeenCalledWith(
       'info',
@@ -592,16 +609,13 @@ describe('systemInstall', () => {
       confirmMock.mock.invocationCallOrder[0],
     );
     expect(confirmMock.mock.invocationCallOrder[0]).toBeLessThan(
-      setEmulsifyConfigMock.mock.invocationCallOrder[0],
+      installMock.mock.invocationCallOrder[0],
     );
-    expect(JSON.parse(String(writeFileMock.mock.calls[0][0]))).toEqual({
+    expect(JSON.parse(getProjectWrite(packagePath)!.contents)).toEqual({
       name: 'fixture',
       dependencies: { swiper: '^11.2.0' },
     });
-    expect(
-      installGeneralAssetsFromCacheMock.mock.invocationCallOrder[0],
-    ).toBeLessThan(writeFileMock.mock.invocationCallOrder[0]);
-    expect(renameMock.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(installMock.mock.invocationCallOrder[0]).toBeLessThan(
       installDependenciesMock.mock.invocationCallOrder[0],
     );
     expect(installDependenciesMock).toHaveBeenCalledTimes(1);
@@ -624,9 +638,7 @@ describe('systemInstall', () => {
 
     expect(cloneIntoCacheMock).toHaveBeenCalled();
     expect(getJsonFromCachedFileMock).toHaveBeenCalled();
-    expect(setEmulsifyConfigMock).not.toHaveBeenCalled();
-    expect(installComponentFromCacheMock).not.toHaveBeenCalled();
-    expect(installGeneralAssetsFromCacheMock).not.toHaveBeenCalled();
+    expect(installMock).not.toHaveBeenCalled();
     expect(executeScriptMock).not.toHaveBeenCalled();
   });
 
@@ -640,10 +652,8 @@ describe('systemInstall', () => {
     await expect(installation).rejects.toBeInstanceOf(PromptCancelledError);
     await expect(installation).rejects.toHaveProperty('exitCode', 130);
     expect(confirmMock).toHaveBeenCalledTimes(1);
-    expect(setEmulsifyConfigMock).not.toHaveBeenCalled();
-    expect(installComponentFromCacheMock).not.toHaveBeenCalled();
-    expect(installGeneralAssetsFromCacheMock).not.toHaveBeenCalled();
-    expect(writeFileMock).not.toHaveBeenCalled();
+    expect(installMock).not.toHaveBeenCalled();
+    expect(getProjectWrite(packagePath)).toBeUndefined();
     expect(installDependenciesMock).not.toHaveBeenCalled();
     expect(executeScriptMock).not.toHaveBeenCalled();
   });
@@ -657,13 +667,8 @@ describe('systemInstall', () => {
     expect(confirmMock).not.toHaveBeenCalled();
     expect(logMock).toHaveBeenCalledWith('info', wizardStep(4, 4));
     expect(noteMock).toHaveBeenCalledWith(expect.any(String), 'Review');
-    expect(setEmulsifyConfigMock).toHaveBeenCalled();
-    expect(installComponentFromCacheMock).toHaveBeenCalledWith(
-      system,
-      variant,
-      'button',
-      true,
-    );
+    expect(getProjectWrite(projectConfigPath)).toBeDefined();
+    expectComponents('button');
   });
 
   it('walks a bring-your-own repository through all six guided steps and installs Everything', async () => {
@@ -723,14 +728,7 @@ describe('systemInstall', () => {
       repository,
       checkout: 'release',
     });
-    expect(installComponentFromCacheMock).toHaveBeenCalledTimes(2);
-    expect(installComponentFromCacheMock).toHaveBeenNthCalledWith(
-      2,
-      customSystem,
-      variant,
-      'card',
-      true,
-    );
+    expectComponents('button', 'card');
     expect(logMock).toHaveBeenCalledWith('info', wizardStep(1));
     expect(logMock).toHaveBeenCalledWith('info', wizardStep(2, 6));
     expect(logMock).toHaveBeenCalledWith('info', wizardStep(3, 6));
@@ -773,9 +771,7 @@ describe('systemInstall', () => {
     expect(selectMock).toHaveBeenCalledTimes(1);
     expect(confirmMock).not.toHaveBeenCalled();
     expect(findFileInCurrentPathMock).not.toHaveBeenCalled();
-    expect(setEmulsifyConfigMock).not.toHaveBeenCalled();
-    expect(installComponentFromCacheMock).not.toHaveBeenCalled();
-    expect(installGeneralAssetsFromCacheMock).not.toHaveBeenCalled();
+    expect(installMock).not.toHaveBeenCalled();
     expect(executeScriptMock).not.toHaveBeenCalled();
   });
 
@@ -831,7 +827,7 @@ describe('systemInstall', () => {
       ],
       initialValue: 2,
     });
-    expect(setEmulsifyConfigMock).not.toHaveBeenCalled();
+    expect(installMock).not.toHaveBeenCalled();
   });
 
   it('does not prompt when a system name is provided', async () => {
@@ -928,7 +924,7 @@ describe('systemInstall', () => {
 
       expect(selectMock).toHaveBeenCalledTimes(1);
       expect(cloneIntoCacheMock).toHaveBeenCalled();
-      expect(setEmulsifyConfigMock).not.toHaveBeenCalled();
+      expect(installMock).not.toHaveBeenCalled();
     });
 
     it('rejects the install-scope prompt after stdin stops being interactive', async () => {
@@ -945,7 +941,7 @@ describe('systemInstall', () => {
       );
 
       expect(selectMock).toHaveBeenCalledTimes(2);
-      expect(setEmulsifyConfigMock).not.toHaveBeenCalled();
+      expect(installMock).not.toHaveBeenCalled();
     });
 
     it('rejects final confirmation after stdin stops being interactive', async () => {
@@ -963,9 +959,7 @@ describe('systemInstall', () => {
       );
 
       expect(confirmMock).not.toHaveBeenCalled();
-      expect(setEmulsifyConfigMock).not.toHaveBeenCalled();
-      expect(installComponentFromCacheMock).not.toHaveBeenCalled();
-      expect(installGeneralAssetsFromCacheMock).not.toHaveBeenCalled();
+      expect(installMock).not.toHaveBeenCalled();
     });
   });
 
@@ -982,7 +976,7 @@ describe('systemInstall', () => {
     );
 
     expect(selectMock).toHaveBeenCalledTimes(1);
-    expect(setEmulsifyConfigMock).not.toHaveBeenCalled();
+    expect(installMock).not.toHaveBeenCalled();
   });
 
   it('guards the guided review when the project configuration path cannot be found', async () => {
@@ -991,12 +985,11 @@ describe('systemInstall', () => {
     findFileInCurrentPathMock.mockReturnValueOnce(undefined);
 
     await expect(systemInstall(undefined, {})).rejects.toThrow(
-      'Unable to find the Emulsify project configuration for the installation review.',
+      'Unable to find the Emulsify project configuration for the installation.',
     );
 
     expect(confirmMock).not.toHaveBeenCalled();
-    expect(setEmulsifyConfigMock).not.toHaveBeenCalled();
-    expect(installComponentFromCacheMock).not.toHaveBeenCalled();
+    expect(installMock).not.toHaveBeenCalled();
   });
 
   it('uses explicit variant, all, and yes options to shorten a guided install to two steps', async () => {
@@ -1012,8 +1005,8 @@ describe('systemInstall', () => {
     expect(selectMock).toHaveBeenCalledTimes(1);
     expect(confirmMock).not.toHaveBeenCalled();
     expect(logMock).toHaveBeenCalledWith('info', wizardStep(2, 2));
-    expect(installComponentFromCacheMock).toHaveBeenCalledTimes(2);
-    expect(setEmulsifyConfigMock).toHaveBeenCalled();
+    expectComponents('button', 'card');
+    expect(getProjectWrite(projectConfigPath)).toBeDefined();
   });
 
   it('throws when no variant can be determined', async () => {
@@ -1083,8 +1076,7 @@ describe('systemInstall', () => {
       exitCode: 1,
       message: `The "compound" system requires Emulsify CLI 999.0.0 or newer. You are running ${version}. Upgrade with: npm i -g @emulsify/cli@latest`,
     });
-    expect(installComponentFromCacheMock).not.toHaveBeenCalled();
-    expect(setEmulsifyConfigMock).not.toHaveBeenCalled();
+    expect(installMock).not.toHaveBeenCalled();
   });
 
   it('throws validation errors from invalid system variant platform expressions', async () => {
@@ -1130,7 +1122,7 @@ describe('systemInstall', () => {
       'The Compound system defines more than one component set for --variant "drupal". Ask the system maintainer to give each component set a unique platform expression.',
     );
     expect(selectMock).not.toHaveBeenCalled();
-    expect(setEmulsifyConfigMock).not.toHaveBeenCalled();
+    expect(installMock).not.toHaveBeenCalled();
   });
 
   it('throws when the system has no variants', async () => {
@@ -1149,7 +1141,7 @@ describe('systemInstall', () => {
       'Compound installed  \u00b7  drupal component set',
     );
 
-    expect(setEmulsifyConfigMock).toHaveBeenCalledWith({
+    expect(plannedConfig()).toEqual({
       system: {
         repository: 'https://github.com/emulsify-ds/compound.git',
         checkout: 'v1.0.0',
@@ -1159,16 +1151,8 @@ describe('systemInstall', () => {
         structureImplementations: variant.structureImplementations,
       },
     });
-    expect(installComponentFromCacheMock).toHaveBeenCalledWith(
-      system,
-      variant,
-      'button',
-      true,
-    );
-    expect(installGeneralAssetsFromCacheMock).toHaveBeenCalledWith(
-      system,
-      variant,
-    );
+    expectComponents('button');
+
     expect(executeScriptMock).toHaveBeenCalledWith(systemInstallHookPath);
   });
 
@@ -1191,21 +1175,7 @@ describe('systemInstall', () => {
 
     await systemInstall('compound', {});
 
-    expect(installComponentFromCacheMock).toHaveBeenCalledTimes(2);
-    expect(installComponentFromCacheMock).toHaveBeenNthCalledWith(
-      1,
-      systemWithDependency,
-      variantWithDependency,
-      'button',
-      true,
-    );
-    expect(installComponentFromCacheMock).toHaveBeenNthCalledWith(
-      2,
-      systemWithDependency,
-      variantWithDependency,
-      'card',
-      true,
-    );
+    expectComponents('button', 'card');
   });
 
   it('uses --yes to install all components and packages without prompting', async () => {
@@ -1216,16 +1186,9 @@ describe('systemInstall', () => {
     ).resolves.toContain('added 2 npm packages');
 
     expect(confirmMock).not.toHaveBeenCalled();
-    expect(installComponentFromCacheMock).toHaveBeenCalledTimes(2);
-    expect(installComponentFromCacheMock).toHaveBeenNthCalledWith(
-      2,
-      systemWithPackages,
-      variantWithPackages,
-      'card',
-      true,
-    );
+    expectComponents('button', 'card');
     expect(
-      JSON.parse(String(writeFileMock.mock.calls[0][0])).dependencies,
+      JSON.parse(getProjectWrite(packagePath)!.contents).dependencies,
     ).toEqual({
       'focus-trap': '~7.6.0',
       swiper: '^11.2.0',
@@ -1258,13 +1221,10 @@ describe('systemInstall', () => {
       confirmationOrder,
     );
     expect(confirmationOrder).toBeLessThan(
-      setEmulsifyConfigMock.mock.invocationCallOrder[0],
+      installMock.mock.invocationCallOrder[0],
     );
-    expect(confirmationOrder).toBeLessThan(
-      installComponentFromCacheMock.mock.invocationCallOrder[0],
-    );
-    expect(confirmationOrder).toBeLessThan(
-      writeFileMock.mock.invocationCallOrder[0],
+    expect(installMock.mock.invocationCallOrder[0]).toBeLessThan(
+      installDependenciesMock.mock.invocationCallOrder[0],
     );
     expect(installDependenciesMock).toHaveBeenCalledWith(projectRoot, {
       ignoreScripts: true,
@@ -1286,13 +1246,13 @@ describe('systemInstall', () => {
       ).resolves.toBe('Compound installed  ·  drupal component set');
 
       expect(confirmMock).toHaveBeenCalledTimes(skipNpm ? 0 : 1);
-      expect(setEmulsifyConfigMock).toHaveBeenCalledTimes(1);
-      expect(installComponentFromCacheMock).toHaveBeenCalledTimes(1);
+      expect(getProjectWrite(projectConfigPath)).toBeDefined();
+      expectComponents('button');
       expect(noteMock).toHaveBeenCalledWith(
         expect.stringMatching(/swiper@\^11\.2\.0[^\n]*skipped/u),
         'npm packages',
       );
-      expect(writeFileMock).not.toHaveBeenCalled();
+      expect(getProjectWrite(packagePath)).toBeUndefined();
       expect(installDependenciesMock).not.toHaveBeenCalled();
       expect(executeScriptMock).toHaveBeenCalledWith(systemInstallHookPath);
     },
@@ -1312,10 +1272,8 @@ describe('systemInstall', () => {
     });
 
     expect(confirmMock).not.toHaveBeenCalled();
-    expect(setEmulsifyConfigMock).not.toHaveBeenCalled();
-    expect(installComponentFromCacheMock).not.toHaveBeenCalled();
-    expect(installGeneralAssetsFromCacheMock).not.toHaveBeenCalled();
-    expect(writeFileMock).not.toHaveBeenCalled();
+    expect(installMock).not.toHaveBeenCalled();
+    expect(getProjectWrite(packagePath)).toBeUndefined();
     expect(installDependenciesMock).not.toHaveBeenCalled();
     expect(executeScriptMock).not.toHaveBeenCalled();
   });
@@ -1332,9 +1290,8 @@ describe('systemInstall', () => {
       `button needs npm packages (swiper@^11.2.0), but ${packagePath} does not exist`,
     );
     expect(confirmMock).not.toHaveBeenCalled();
-    expect(setEmulsifyConfigMock).not.toHaveBeenCalled();
-    expect(installComponentFromCacheMock).not.toHaveBeenCalled();
-    expect(writeFileMock).not.toHaveBeenCalled();
+    expect(installMock).not.toHaveBeenCalled();
+    expect(getProjectWrite(packagePath)).toBeUndefined();
   });
 
   it('reports a missing manifest but continues system install with --skip-npm', async () => {
@@ -1350,7 +1307,7 @@ describe('systemInstall', () => {
       expect.stringContaining('npm install "swiper@^11.2.0"'),
       'npm packages',
     );
-    expect(writeFileMock).not.toHaveBeenCalled();
+    expect(getProjectWrite(packagePath)).toBeUndefined();
     expect(installDependenciesMock).not.toHaveBeenCalled();
     expect(executeScriptMock).toHaveBeenCalledWith(systemInstallHookPath);
   });
@@ -1364,21 +1321,28 @@ describe('systemInstall', () => {
     await expect(systemInstall('compound', { yes: true })).rejects.toThrow(
       `npm install failed:\ninstall failed\nThe new dependencies remain in package.json.\nRun npm install --ignore-scripts in ${projectRoot}`,
     );
-    expect(renameMock).toHaveBeenCalledWith(expect.any(String), packagePath);
+    expect(
+      JSON.parse(getProjectWrite(packagePath)!.contents).dependencies,
+    ).toEqual({ swiper: '^11.2.0' });
     expect(executeScriptMock).not.toHaveBeenCalled();
   });
 
-  it('checks the manifest before the hook even when no new packages were planned', async () => {
+  it('guards the reviewed manifest even when no packages need to be added', async () => {
     getJsonFromCachedFileMock.mockResolvedValueOnce(systemWithPackages);
-    readFileMock.mockResolvedValue('{"dependencies":{"swiper":"^11.2.0"}}');
-    installGeneralAssetsFromCacheMock.mockImplementationOnce(async () => {
-      readFileMock.mockResolvedValue('{"dependencies":{}}');
-    });
+    const source = '{"dependencies":{"swiper":"^11.2.0"}}';
+    readFileMock.mockResolvedValueOnce(source);
+    installMock.mockRejectedValueOnce(
+      new Error('package.json changed during installation'),
+    );
 
     await expect(systemInstall('compound', {})).rejects.toThrow(
       /package.json changed during installation/u,
     );
-    expect(writeFileMock).not.toHaveBeenCalled();
+    expect(getProjectWrite(packagePath)).toEqual({
+      path: packagePath,
+      contents: source,
+      expectedContents: source,
+    });
     expect(installDependenciesMock).not.toHaveBeenCalled();
     expect(executeScriptMock).not.toHaveBeenCalled();
   });
@@ -1388,7 +1352,7 @@ describe('systemInstall', () => {
       systemInstall('compound', { variant: 'drupal' }),
     ).resolves.toBe('Compound installed  \u00b7  drupal component set');
 
-    expect(setEmulsifyConfigMock).toHaveBeenCalledWith(
+    expect(plannedConfig()).toEqual(
       expect.objectContaining({
         variant: {
           platform: 'drupal',
@@ -1417,7 +1381,7 @@ describe('systemInstall', () => {
 
     await systemInstall('compound', {});
 
-    expect(setEmulsifyConfigMock).toHaveBeenCalledWith(
+    expect(plannedConfig()).toEqual(
       expect.objectContaining({
         variant: {
           platform: 'wordpress',
@@ -1454,7 +1418,7 @@ describe('systemInstall', () => {
 
     await systemInstall('compound', {});
 
-    expect(setEmulsifyConfigMock).toHaveBeenCalledWith(
+    expect(plannedConfig()).toEqual(
       expect.objectContaining({
         variant: {
           platform: 'wordpress',
@@ -1478,7 +1442,7 @@ describe('systemInstall', () => {
       'Compound installed  \u00b7  drupal || wordpress component set',
     );
 
-    expect(setEmulsifyConfigMock).toHaveBeenCalledWith({
+    expect(plannedConfig()).toEqual({
       system: {
         repository: 'https://github.com/emulsify-ds/compound.git',
         checkout: 'v1.0.0',
@@ -1509,7 +1473,7 @@ describe('systemInstall', () => {
 
     await systemInstall('compound', {});
 
-    expect(setEmulsifyConfigMock).toHaveBeenCalledWith(
+    expect(plannedConfig()).toEqual(
       expect.objectContaining({
         variant: {
           platform: 'drupal || wordpress',
@@ -1535,7 +1499,7 @@ describe('systemInstall', () => {
 
     await systemInstall('compound', {});
 
-    expect(setEmulsifyConfigMock).toHaveBeenCalledWith(
+    expect(plannedConfig()).toEqual(
       expect.objectContaining({
         variant: {
           platform: 'drupal || wordpress',
@@ -1566,7 +1530,7 @@ describe('systemInstall', () => {
 
       await systemInstall('compound', {});
 
-      expect(setEmulsifyConfigMock).toHaveBeenCalledWith(
+      expect(plannedConfig()).toEqual(
         expect.objectContaining({
           variant: {
             platform: 'none',
@@ -1598,7 +1562,7 @@ describe('systemInstall', () => {
 
       await systemInstall('compound', {});
 
-      expect(setEmulsifyConfigMock).toHaveBeenCalledWith(
+      expect(plannedConfig()).toEqual(
         expect.objectContaining({
           variant: {
             platform,
@@ -1678,7 +1642,7 @@ describe('systemInstall', () => {
       ],
       initialValue: 0,
     });
-    expect(setEmulsifyConfigMock).toHaveBeenCalledWith(
+    expect(plannedConfig()).toEqual(
       expect.objectContaining({
         variant: {
           platform: 'wordpress',
@@ -1711,7 +1675,7 @@ describe('systemInstall', () => {
 
     await systemInstall('compound', {});
 
-    expect(setEmulsifyConfigMock).toHaveBeenCalledWith(
+    expect(plannedConfig()).toEqual(
       expect.objectContaining({
         variant: {
           platform: 'none',
@@ -1739,8 +1703,8 @@ describe('systemInstall', () => {
 
     await systemInstall('compound', {});
 
-    expect(installComponentFromCacheMock).not.toHaveBeenCalled();
-    expect(installGeneralAssetsFromCacheMock).toHaveBeenCalled();
+    expectComponents();
+    expect(installMock).toHaveBeenCalledTimes(1);
   });
 
   it('fetches the latest tag when a named system has no checkout', async () => {
@@ -1790,38 +1754,18 @@ describe('systemInstall', () => {
     );
   });
 
-  it('throws when project configuration cannot be updated', async () => {
-    setEmulsifyConfigMock.mockRejectedValueOnce(new Error('write failed'));
-
-    await expect(systemInstall('compound', {})).rejects.toThrow(
-      'Unable to update your Emulsify project configuration.',
-    );
-  });
-
-  it('throws when required components or assets cannot be installed', async () => {
+  it('skips npm and the hook when any part of the project transaction fails', async () => {
     getJsonFromCachedFileMock.mockResolvedValueOnce(systemWithPackages);
-    installComponentFromCacheMock.mockRejectedValueOnce(
-      new Error('copy failed'),
-    );
-
-    await expect(systemInstall('compound', { yes: true })).rejects.toThrow(
-      'Unable to install system assets and/or required components: Error: copy failed',
-    );
-    expect(writeFileMock).not.toHaveBeenCalled();
-    expect(installDependenciesMock).not.toHaveBeenCalled();
-  });
-
-  it('throws when global assets cannot be installed', async () => {
-    getJsonFromCachedFileMock.mockResolvedValueOnce(systemWithPackages);
-    installGeneralAssetsFromCacheMock.mockRejectedValueOnce(
-      new Error('asset failed'),
-    );
+    installMock.mockRejectedValueOnce(new Error('asset failed'));
 
     await expect(systemInstall('compound', { yes: true })).rejects.toThrow(
       'Unable to install system assets and/or required components: Error: asset failed',
     );
-    expect(writeFileMock).not.toHaveBeenCalled();
+    expect(
+      installMock.mock.calls[0][0].projectWrites?.map(({ path }) => path),
+    ).toEqual([projectConfigPath, packagePath]);
     expect(installDependenciesMock).not.toHaveBeenCalled();
+    expect(executeScriptMock).not.toHaveBeenCalled();
   });
 
   it('uses explicit repository options when provided', async () => {
@@ -1882,7 +1826,7 @@ describe('systemInstall', () => {
       repository: 'https://github.com/emulsify-ds/compound.git',
       checkout: undefined,
     });
-    expect(setEmulsifyConfigMock).toHaveBeenCalledWith(
+    expect(plannedConfig()).toEqual(
       expect.objectContaining({
         system: {
           repository: 'https://github.com/emulsify-ds/compound.git',
@@ -1904,18 +1848,18 @@ describe('systemInstall', () => {
       repository: 'https://github.com/emulsify-ds/compound.git',
       checkout: undefined,
     });
-    expect(setEmulsifyConfigMock).not.toHaveBeenCalled();
+    expect(installMock).not.toHaveBeenCalled();
   });
 
-  it('skips the install hook when no project config path is found', async () => {
+  it('fails before staging when the project config file disappeared', async () => {
     findFileInCurrentPathMock.mockReturnValueOnce(undefined);
 
-    await systemInstall('compound', {});
+    await expect(systemInstall('compound', {})).rejects.toThrow(
+      'Unable to find the Emulsify project configuration for the installation.',
+    );
 
     expect(executeScriptMock).not.toHaveBeenCalled();
-    expect(findFileInCurrentPathMock).toHaveBeenCalledWith(
-      EMULSIFY_PROJECT_CONFIG_FILE,
-    );
+    expect(installMock).not.toHaveBeenCalled();
   });
 
   it('skips the install hook when the hook file does not exist', async () => {

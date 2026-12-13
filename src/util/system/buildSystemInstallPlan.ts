@@ -3,7 +3,7 @@ import type { EmulsifySystem, EmulsifyVariant } from '@emulsify-cli/config';
 import { dirname, relative, sep } from 'path';
 import safeResolveWithin from '../fs/safeResolveWithin.js';
 import buildComponentDependencyList from '../project/buildComponentDependencyList.js';
-import { getComponentDestination } from '../project/installComponentFromCache.js';
+import { getComponentDestination } from '../project/planCachedInstall.js';
 
 type SystemComponent = EmulsifyVariant['components'][number];
 

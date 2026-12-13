@@ -15,7 +15,7 @@ import {
 import {
   detectComponentPackageManager,
   readComponentNpmManifest,
-  writeComponentNpmManifest,
+  planComponentNpmManifest,
   type ComponentPackageManager,
 } from './componentNpmManifest.js';
 import installDependencies from './installDependencies.js';
@@ -202,6 +202,20 @@ export function formatComponentNpmInstall(
   return lines.join('\n');
 }
 
+export function prepareComponentNpmWrite(
+  plan: ComponentNpmInstallPlan | undefined,
+  accepted: boolean,
+) {
+  if (!accepted || plan?.manifest.status !== 'ready') return;
+
+  const additions = new Map(
+    plan.packages
+      .filter((pkg) => pkg.status === 'missing')
+      .map(({ name, range }) => [name, range]),
+  );
+  return planComponentNpmManifest(plan.manifest, additions);
+}
+
 export async function applyComponentNpmInstall(
   plan: ComponentNpmInstallPlan | undefined,
   accepted: boolean,
@@ -213,23 +227,7 @@ export async function applyComponentNpmInstall(
     return 0;
   }
 
-  const additions = new Map(
-    plan.packages
-      .filter((pkg) => pkg.status === 'missing')
-      .map(({ name, range }) => [name, range]),
-  );
-  if (additions.size) {
-    await writeComponentNpmManifest(plan.manifest, additions);
-  } else {
-    // Copying a system's general assets can replace the project manifest.
-    // Report classification only while it still describes the file on disk.
-    const current = await readComponentNpmManifest(plan.root);
-    if (current.status !== 'ready' || current.source !== plan.manifest.source) {
-      throw new CliError(
-        `${plan.manifest.path} changed during installation. Run component install to check the packages against the current manifest.`,
-      );
-    }
-  }
+  const additions = plan.packages.filter((pkg) => pkg.status === 'missing');
 
   note(formatComponentNpmInstall(plan, 'install'), 'npm packages');
   for (const pkg of plan.packages) {
@@ -246,14 +244,14 @@ export async function applyComponentNpmInstall(
     );
   }
 
-  if (additions.size === 0) return 0;
+  if (additions.length === 0) return 0;
   if (plan.manager !== 'npm') {
     const instructions =
       plan.manager === 'unsupported'
         ? 'Use the package manager declared in package.json to install these packages.'
         : `From ${plan.root}, run: ${plan.manager} install`;
     log('info', instructions);
-    return additions.size;
+    return additions.length;
   }
 
   const progress = spinner();
@@ -276,11 +274,11 @@ export async function applyComponentNpmInstall(
     unregisterAbort();
   }
   progress.stop(
-    `Installed ${additions.size} npm package${additions.size === 1 ? '' : 's'} with npm`,
+    `Installed ${additions.length} npm package${additions.length === 1 ? '' : 's'} with npm`,
   );
   log(
     'info',
     'Lifecycle scripts were not run. If a package needs them, run: npm rebuild',
   );
-  return additions.size;
+  return additions.length;
 }

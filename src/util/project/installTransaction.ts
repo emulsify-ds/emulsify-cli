@@ -1,0 +1,910 @@
+import { createHash } from 'node:crypto';
+import type { Stats } from 'node:fs';
+import * as fs from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+
+import CliError from '../../lib/CliError.js';
+import { EMULSIFY_PROJECT_CONFIG_FILE } from '../../lib/constants.js';
+import log from '../../lib/log.js';
+import normalizeRepositoryUrl from '../cache/normalizeRepositoryUrl.js';
+import safeResolveWithin from '../fs/safeResolveWithin.js';
+import rewriteComponentIds from './rewriteComponentIds.js';
+
+const lockName = 'emulsify.lock.json';
+const guardName = '.emulsify-install-running';
+const stagePrefix = '.emulsify-install-';
+
+export type InstallLock = {
+  repository: string;
+  checkout: string;
+  installedOwners: string[];
+  files: Record<string, { sha256: string; owners: string[]; source?: string }>;
+};
+
+export type InstallItem = {
+  source: string;
+  destination: string;
+  owner: string;
+  kind?: 'directory' | 'file';
+};
+
+export type InstallFileChange = {
+  action: 'replace' | 'keep' | 'restore' | 'skip' | 'delete';
+  path: string;
+  source?: string;
+};
+
+export type ProjectWrite = {
+  path: string;
+  contents: string;
+  expectedContents?: string;
+};
+
+type InstallOptions = {
+  projectRoot: string;
+  repositoryRoot: string;
+  repository: string;
+  checkout: string;
+  systemName: string;
+  machineName: string;
+  items: InstallItem[];
+  installOwners?: string[];
+  reconcileOwners?: string[];
+  uninstallOwners?: string[];
+  expectedLock?: InstallLock | null;
+  refuseChanged?: boolean;
+  protectUntrackedAt?: string[];
+  preservePaths?: string[];
+  dryRun?: boolean;
+  discardChanges?: boolean;
+  confirmDiscard?: (files: InstallFileChange[]) => Promise<boolean>;
+  projectWrites?: ProjectWrite[];
+};
+
+type InstallResult = {
+  files: InstallFileChange[];
+  rewritten: number;
+  rewriteFiles: string[];
+  cancelled?: true;
+};
+
+type StagedFile = {
+  source: string;
+  sourceKey: string;
+  staged: string;
+  sha256: string;
+  owners: Set<string>;
+  rewritten: number;
+};
+
+type Snapshot = {
+  kind: 'file' | 'link' | 'directory' | 'special';
+  signature: string;
+  mode: number;
+};
+
+type Mutation = {
+  path: string;
+  before: Snapshot | undefined;
+  staged?: string;
+};
+
+function errorCode(error: unknown): string | undefined {
+  return (error as NodeJS.ErrnoException).code;
+}
+
+function sha256(bytes: Buffer | string): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+function pathKey(root: string, path: string): string {
+  return relative(root, path).split(sep).join('/');
+}
+
+function isReservedPath(key: string): boolean {
+  const first = key.split('/')[0].toLowerCase();
+  return (
+    first === lockName ||
+    first === EMULSIFY_PROJECT_CONFIG_FILE ||
+    first === '.git' ||
+    first.startsWith(stagePrefix)
+  );
+}
+
+async function lstatIfPresent(path: string): Promise<Stats | undefined> {
+  try {
+    return await fs.lstat(path);
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
+/** Resolve from a trusted root without following links in its descendants. */
+async function checkParents(root: string, path: string): Promise<void> {
+  safeResolveWithin(root, path, 'Install path');
+  let parent = root;
+  for (const name of relative(root, dirname(path)).split(sep).filter(Boolean)) {
+    parent = join(parent, name);
+    const stat = await lstatIfPresent(parent);
+    if (!stat) return;
+    if (!stat.isDirectory()) {
+      throw new CliError(
+        `Install path "${path}" is blocked by "${parent}", which is not a directory or is a symbolic link.`,
+      );
+    }
+  }
+}
+
+async function snapshot(
+  root: string,
+  path: string,
+): Promise<Snapshot | undefined> {
+  await checkParents(root, path);
+  const stat = await lstatIfPresent(path);
+  if (!stat) return undefined;
+
+  const mode = stat.mode & 0o777;
+  if (stat.isFile())
+    return { kind: 'file', signature: sha256(await fs.readFile(path)), mode };
+  if (stat.isSymbolicLink()) {
+    return { kind: 'link', signature: await fs.readlink(path), mode };
+  }
+  return {
+    kind: stat.isDirectory() ? 'directory' : 'special',
+    signature: '',
+    mode,
+  };
+}
+
+function sameSnapshot(
+  left: Snapshot | undefined,
+  right: Snapshot | undefined,
+): boolean {
+  return (
+    left?.kind === right?.kind &&
+    left?.signature === right?.signature &&
+    left?.mode === right?.mode
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isNames(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.every((name: unknown) => typeof name === 'string' && name.length > 0)
+  );
+}
+
+function isLockPath(path: string, projectRoot: string): boolean {
+  try {
+    return (
+      !path.includes('\\') &&
+      !isReservedPath(path) &&
+      pathKey(
+        projectRoot,
+        safeResolveWithin(projectRoot, path, 'Lock file path'),
+      ) === path
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** A malformed lock must never grant permission to remove project content. */
+export async function readInstallLock(
+  projectRoot: string,
+): Promise<InstallLock | undefined> {
+  const path = join(projectRoot, lockName);
+  const stat = await lstatIfPresent(path);
+  if (!stat) return undefined;
+
+  try {
+    if (!stat.isFile()) throw new Error('expected a regular file');
+    const value: unknown = JSON.parse(await fs.readFile(path, 'utf8'));
+    if (
+      !isRecord(value) ||
+      typeof value.repository !== 'string' ||
+      typeof value.checkout !== 'string' ||
+      !isNames(value.installedOwners) ||
+      !isRecord(value.files)
+    ) {
+      throw new Error(
+        'expected repository, checkout, installedOwners, and files',
+      );
+    }
+    for (const [key, entry] of Object.entries(value.files)) {
+      if (
+        !isLockPath(key, projectRoot) ||
+        !isRecord(entry) ||
+        typeof entry.sha256 !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(entry.sha256) ||
+        !isNames(entry.owners) ||
+        (entry.source !== undefined && typeof entry.source !== 'string')
+      ) {
+        throw new Error(`invalid file record for "${key}"`);
+      }
+    }
+    return value as InstallLock;
+  } catch (error) {
+    throw new CliError(
+      `Invalid install lock at "${path}": ${(error as Error).message}`,
+    );
+  }
+}
+
+function serializeLock(lock: InstallLock): string {
+  const files = Object.fromEntries(
+    Object.keys(lock.files)
+      .sort()
+      .map((path) => {
+        const { sha256, owners, source } = lock.files[path];
+        return [path, { sha256, owners: [...new Set(owners)].sort(), source }];
+      }),
+  );
+  return (
+    JSON.stringify(
+      {
+        repository: lock.repository,
+        checkout: lock.checkout,
+        installedOwners: [...new Set(lock.installedOwners)].sort(),
+        files,
+      },
+      null,
+      2,
+    ) + '\n'
+  );
+}
+
+async function visitFiles(
+  path: string,
+  visit: (file: string, stat: Stats) => Promise<void>,
+): Promise<void> {
+  const stat = await lstatIfPresent(path);
+  if (!stat) return;
+  if (!stat.isDirectory()) {
+    await visit(path, stat);
+    return;
+  }
+  for (const name of (await fs.readdir(path)).sort()) {
+    await visitFiles(join(path, name), visit);
+  }
+}
+
+async function stageFiles(
+  options: InstallOptions,
+  staging: string,
+): Promise<Map<string, StagedFile>> {
+  const { items, repositoryRoot, projectRoot, systemName, machineName } =
+    options;
+  const incoming = new Map<string, StagedFile>();
+  let realRepositoryRoot: string | undefined;
+  let sequence = 0;
+  for (const item of items) {
+    await checkParents(repositoryRoot, item.source);
+    if (
+      pathKey(repositoryRoot, item.source).split('/')[0].toLowerCase() ===
+      '.git'
+    ) {
+      throw new CliError(
+        `Cannot install files from Git metadata "${item.source}".`,
+      );
+    }
+    const stat = await lstatIfPresent(item.source);
+    if (!stat) {
+      throw new CliError(`Cannot find cached install source "${item.source}".`);
+    }
+    if (
+      (item.kind === 'directory' && !stat.isDirectory()) ||
+      (item.kind === 'file' && !stat.isFile() && !stat.isSymbolicLink())
+    ) {
+      throw new CliError(
+        `Expected cached install source "${item.source}" to be a ${item.kind}.`,
+      );
+    }
+
+    const destination = safeResolveWithin(
+      projectRoot,
+      item.destination,
+      'Install destination',
+    );
+    await visitFiles(item.source, async (source, stat) => {
+      const target = safeResolveWithin(
+        projectRoot,
+        join(destination, relative(item.source, source)),
+        'Install destination',
+      );
+      const key = pathKey(projectRoot, target);
+      if (isReservedPath(key)) {
+        throw new CliError(
+          `The system cannot install files at reserved project path "${key}".`,
+        );
+      }
+      if (key.includes('\\')) {
+        throw new CliError(
+          `The install path "${key}" must use forward slashes.`,
+        );
+      }
+      let copyFrom = source;
+      let sourceStat = stat;
+      if (stat.isSymbolicLink()) {
+        realRepositoryRoot ??= await fs.realpath(repositoryRoot);
+        copyFrom = safeResolveWithin(
+          realRepositoryRoot,
+          await fs.realpath(source),
+          'System file link target',
+        );
+        if (
+          pathKey(realRepositoryRoot, copyFrom).split('/')[0].toLowerCase() ===
+          '.git'
+        ) {
+          throw new CliError(
+            `Cannot install files from Git metadata "${copyFrom}".`,
+          );
+        }
+        sourceStat = await fs.lstat(copyFrom);
+      }
+      if (!sourceStat.isFile()) {
+        throw new CliError(
+          `Cannot install "${source}": system files must be regular files inside the repository.`,
+        );
+      }
+      const sourceKey = pathKey(repositoryRoot, source);
+
+      const folder = join(staging, 'input', String(sequence++));
+      const staged = join(folder, basename(target));
+      await fs.mkdir(folder, { recursive: true });
+      await fs.copyFile(copyFrom, staged);
+      await fs.chmod(staged, sourceStat.mode & 0o777);
+      const { count } = await rewriteComponentIds(
+        staged,
+        systemName,
+        machineName,
+      );
+      const hash = sha256(await fs.readFile(staged));
+      const earlier = incoming.get(key);
+      if (earlier) {
+        if (earlier.sourceKey !== sourceKey || earlier.sha256 !== hash) {
+          throw new CliError(
+            `The system supplies different files at "${key}": "${earlier.source}" and "${source}".`,
+          );
+        }
+        earlier.owners.add(item.owner);
+      } else {
+        incoming.set(key, {
+          source,
+          sourceKey,
+          staged,
+          sha256: hash,
+          owners: new Set([item.owner]),
+          rewritten: count,
+        });
+      }
+    });
+  }
+  return incoming;
+}
+
+async function planMerge(
+  options: InstallOptions,
+  incoming: Map<string, StagedFile>,
+  previous: InstallLock | undefined,
+) {
+  const { projectRoot, repository, checkout } = options;
+  const sameSystem =
+    previous !== undefined &&
+    normalizeRepositoryUrl(previous.repository) ===
+      normalizeRepositoryUrl(repository);
+  const installed = new Set([
+    ...options.items.map(({ owner }) => owner),
+    ...(options.installOwners ?? []),
+  ]);
+  const uninstalled = new Set(options.uninstallOwners);
+  const preservePaths = (options.preservePaths ?? []).map((path) =>
+    pathKey(
+      projectRoot,
+      safeResolveWithin(projectRoot, path, 'Preserved asset path'),
+    ),
+  );
+  const shouldPreserve = (path: string) =>
+    preservePaths.some(
+      (preserved) => path === preserved || path.startsWith(preserved + '/'),
+    );
+  const reconciled = new Set([
+    ...installed,
+    ...(options.reconcileOwners ?? []),
+    ...uninstalled,
+  ]);
+  const owners = new Set([
+    ...(sameSystem ? previous.installedOwners : []),
+    ...installed,
+  ]);
+  for (const owner of uninstalled) owners.delete(owner);
+
+  const existing = new Map(Object.entries(previous?.files ?? {}));
+  const next = new Map(existing);
+  const candidates = new Set(incoming.keys());
+  for (const [key, entry] of existing) {
+    if (!sameSystem) {
+      // A prior system's hashes can still protect local edits, but its scopes
+      // don't control the newly selected system.
+      next.set(key, { ...entry, owners: [] });
+    } else if (entry.owners.some((owner) => reconciled.has(owner))) {
+      candidates.add(key);
+    }
+  }
+
+  const files: InstallFileChange[] = [];
+  const conflicts: (InstallFileChange & {
+    mutation: Mutation;
+    entry?: InstallLock['files'][string];
+    input?: StagedFile;
+  })[] = [];
+  const mutations: Mutation[] = [];
+  let rewritten = 0;
+  const rewriteFiles: string[] = [];
+
+  function recordRewrites(path: string, input: StagedFile) {
+    if (!input.rewritten) return;
+    rewritten += input.rewritten;
+    rewriteFiles.push(path);
+  }
+
+  for (const path of [...candidates].sort()) {
+    const input = incoming.get(path);
+    const entry = existing.get(path);
+    const retained = (sameSystem ? (entry?.owners ?? []) : []).filter(
+      (owner) => !reconciled.has(owner),
+    );
+    const fileOwners = [...new Set([...retained, ...(input?.owners ?? [])])];
+    const target = safeResolveWithin(projectRoot, path, 'Install destination');
+    if (!input && (retained.length || shouldPreserve(path))) {
+      if (entry) next.set(path, { ...entry, owners: retained });
+      continue;
+    }
+
+    if (input && retained.length && entry?.source !== input.sourceKey) {
+      throw new CliError(
+        `Cannot install "${path}" from "${input.source}": ${retained.join(', ')} already use a different system file at that destination.`,
+      );
+    }
+
+    const current = await snapshot(projectRoot, target);
+    const currentHash =
+      current?.kind === 'file' ? current.signature : undefined;
+    const baseline = entry?.sha256 ?? input?.sha256;
+    const changed =
+      !!current && (currentHash === undefined || currentHash !== baseline);
+    const from = input?.source;
+    const mutation = { path: target, before: current, staged: input?.staged };
+    const updated = input && {
+      sha256: input.sha256,
+      owners: fileOwners,
+      source: input.sourceKey,
+    };
+
+    if (changed) {
+      const keep = { action: 'keep' as const, path, source: from };
+      conflicts.push({ ...keep, mutation, entry: updated, input });
+      files.push(keep);
+      if (entry) {
+        // Keep the last installed hash and keep upstream-deleted files in
+        // scope so a later explicit discard can still find them.
+        next.set(path, { ...entry, owners: input ? fileOwners : entry.owners });
+      }
+      continue;
+    }
+
+    if (!input) {
+      next.delete(path);
+      if (current) {
+        files.push({ action: 'delete', path });
+        mutations.push(mutation);
+      }
+      continue;
+    }
+
+    next.set(path, updated!);
+    const action =
+      currentHash === input.sha256
+        ? 'skip'
+        : !current && entry
+          ? 'restore'
+          : 'replace';
+    files.push({ action, path, source: from });
+    if (action !== 'skip') {
+      mutations.push(mutation);
+      recordRewrites(path, input);
+    }
+  }
+
+  const refusal = new Set(conflicts.map(({ path }) => path));
+  for (const path of options.protectUntrackedAt ?? []) {
+    if (shouldPreserve(pathKey(projectRoot, path))) continue;
+    await checkParents(projectRoot, path);
+    await visitFiles(path, async (file) => {
+      const key = pathKey(projectRoot, file);
+      if (shouldPreserve(key)) return;
+      const entry = existing.get(key);
+      if (!entry || !entry.owners.some((owner) => reconciled.has(owner))) {
+        if (!entry || entry.owners.length === 0) refusal.add(key);
+      }
+    });
+  }
+  if (options.refuseChanged && refusal.size > 0) {
+    throw new CliError(
+      `Cannot remove files changed or created by the project:\n${[...refusal]
+        .sort()
+        .map((file) => `  - ${file}`)
+        .join('\n')}`,
+    );
+  }
+
+  if (options.discardChanges && conflicts.length) {
+    if (
+      !options.dryRun &&
+      options.confirmDiscard &&
+      !(await options.confirmDiscard(
+        conflicts.map(({ path, source }) => ({ action: 'keep', path, source })),
+      ))
+    ) {
+      return {
+        cancelled: true as const,
+        files,
+        rewritten: 0,
+        rewriteFiles: [],
+      };
+    }
+    for (const { path, source, mutation, entry, input } of conflicts) {
+      if (
+        mutation.before?.kind === 'directory' ||
+        mutation.before?.kind === 'special'
+      ) {
+        throw new CliError(
+          `Cannot discard the non-file at "${path}". Move it before retrying.`,
+        );
+      }
+      const result = files.find((file) => file.path === path)!;
+      result.action = input ? 'replace' : 'delete';
+      result.source = source;
+      mutations.push(mutation);
+      if (entry && input) {
+        next.set(path, entry);
+        recordRewrites(path, input);
+      } else {
+        next.delete(path);
+      }
+    }
+  }
+
+  return {
+    files,
+    rewritten,
+    rewriteFiles,
+    mutations,
+    lock: {
+      repository,
+      checkout,
+      installedOwners: [...owners],
+      files: Object.fromEntries(next),
+    },
+  };
+}
+
+async function makeParents(
+  root: string,
+  path: string,
+  created: string[],
+): Promise<void> {
+  let parent = root;
+  for (const part of relative(root, dirname(path)).split(sep).filter(Boolean)) {
+    parent = join(parent, part);
+    const stat = await lstatIfPresent(parent);
+    if (!stat) {
+      await fs.mkdir(parent);
+      created.push(parent);
+    } else if (!stat.isDirectory()) {
+      throw new CliError(
+        `Cannot write "${path}": "${parent}" is not a directory or is a symbolic link.`,
+      );
+    }
+  }
+}
+
+async function writeMetadata(
+  root: string,
+  directory: string,
+  index: number,
+  { path, contents, expectedContents }: ProjectWrite,
+): Promise<Mutation | undefined> {
+  const before = await snapshot(root, path);
+  if (before && before.kind !== 'file') {
+    throw new CliError(`Cannot write "${path}": expected a regular file.`);
+  }
+  if (
+    expectedContents !== undefined &&
+    before?.signature !== sha256(expectedContents)
+  ) {
+    throw new CliError(
+      `"${path}" changed while preparing the install. Retry the command.`,
+    );
+  }
+  if (before?.signature === sha256(contents)) return undefined;
+
+  const staged = join(directory, `metadata-${index}`);
+  await fs.writeFile(
+    staged,
+    contents,
+    before ? { mode: before.mode } : undefined,
+  );
+  if (before) await fs.chmod(staged, before.mode);
+  return { path, before, staged };
+}
+
+async function applyMutations(
+  root: string,
+  staging: string,
+  mutations: Mutation[],
+  beforeMetadata: () => Promise<Mutation[]>,
+  onRollbackFailure: () => void,
+): Promise<void> {
+  const created: string[] = [];
+  const applied: {
+    path: string;
+    backup?: string;
+    after: Snapshot | undefined;
+  }[] = [];
+
+  async function apply({ path, before, staged }: Mutation): Promise<void> {
+    if (!sameSnapshot(await snapshot(root, path), before)) {
+      throw new CliError(
+        `"${path}" changed while preparing the install. Retry the command.`,
+      );
+    }
+    await makeParents(root, path, created);
+    const backup = before
+      ? join(staging, `backup-${applied.length}`)
+      : undefined;
+    if (backup && before?.kind === 'link') {
+      // A symlink may have any target. Save the link itself, never its target.
+      await fs.rename(path, backup);
+      applied.push({ path, backup, after: undefined });
+    } else if (backup) {
+      await fs.copyFile(path, backup);
+      await fs.chmod(backup, before!.mode);
+    }
+
+    const after = staged ? await snapshot(staging, staged) : undefined;
+    if (staged) {
+      await fs.rename(staged, path);
+    } else if (before?.kind !== 'link') {
+      await fs.unlink(path);
+    }
+    if (backup && before?.kind === 'link')
+      applied[applied.length - 1].after = after;
+    else applied.push({ path, backup, after });
+  }
+
+  try {
+    for (const mutation of mutations) await apply(mutation);
+    for (const mutation of await beforeMetadata()) await apply(mutation);
+  } catch (error) {
+    const failures: string[] = [];
+    for (const { path, backup, after } of applied.reverse()) {
+      try {
+        if (!sameSnapshot(await snapshot(root, path), after)) {
+          throw new Error('the file changed after the CLI wrote it');
+        }
+        if (backup) await fs.rename(backup, path);
+        else await fs.unlink(path);
+      } catch (restoreError) {
+        failures.push(`"${path}": ${(restoreError as Error).message}`);
+      }
+    }
+    for (const path of created.reverse()) {
+      try {
+        await fs.rmdir(path);
+      } catch (restoreError) {
+        failures.push(`"${path}": ${(restoreError as Error).message}`);
+      }
+    }
+    if (failures.length) {
+      onRollbackFailure();
+      throw new CliError(
+        `${(error as Error).message}\nAutomatic rollback could not restore ${failures.join('; ')}. Backups are in "${staging}".`,
+      );
+    }
+    throw error;
+  }
+}
+
+async function pruneEmptyDirectories(
+  root: string,
+  mutations: Mutation[],
+): Promise<void> {
+  const directories = new Set<string>();
+  for (const { path, staged } of mutations) {
+    if (staged) continue;
+    for (
+      let directory = dirname(path);
+      directory !== root;
+      directory = dirname(directory)
+    ) {
+      directories.add(directory);
+    }
+  }
+  for (const path of [...directories].sort((a, b) => b.length - a.length)) {
+    try {
+      await fs.rmdir(path);
+    } catch (error) {
+      if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(errorCode(error) ?? '')) {
+        log(
+          'warn',
+          `Could not clean up empty install directory "${path}": ${(error as Error).message}`,
+        );
+      }
+    }
+  }
+}
+
+export async function runInstallTransaction(
+  options: InstallOptions,
+): Promise<InstallResult> {
+  const root = resolve(options.projectRoot);
+  const guardPath = join(root, guardName);
+  const lockPath = join(root, lockName);
+  let guard: Awaited<ReturnType<typeof fs.open>> | undefined;
+  let staging: string | undefined;
+  let keepBackups = false;
+  let committed = false;
+  let failed = false;
+
+  try {
+    if (!options.dryRun) {
+      try {
+        guard = await fs.open(guardPath, 'wx');
+      } catch (error) {
+        if (errorCode(error) !== 'EEXIST') throw error;
+        throw new CliError(
+          `Another Emulsify install is running in this project. If it has stopped, remove "${guardPath}" and retry.`,
+        );
+      }
+    }
+    staging = await fs.mkdtemp(
+      join(options.dryRun ? tmpdir() : root, stagePrefix),
+    );
+    const lockBefore = await snapshot(root, lockPath);
+    const previous = await readInstallLock(root);
+    const previousContents = previous ? serializeLock(previous) : undefined;
+    if (
+      options.expectedLock !== undefined &&
+      previousContents !==
+        (options.expectedLock ? serializeLock(options.expectedLock) : undefined)
+    ) {
+      throw new CliError(
+        'The project install lock changed while preparing the install. Retry the command.',
+      );
+    }
+    const writes = (options.projectWrites ?? []).map((write) => ({
+      ...write,
+      path: safeResolveWithin(root, write.path, 'Project metadata destination'),
+    }));
+    const writeKeys = new Set<string>();
+    for (const { path } of writes) {
+      const key = pathKey(root, path).toLowerCase();
+      if (key !== EMULSIFY_PROJECT_CONFIG_FILE && key !== 'package.json') {
+        throw new CliError(`Cannot write unknown project metadata "${path}".`);
+      }
+      if (writeKeys.has(key))
+        throw new CliError(
+          `The install writes project metadata "${path}" more than once.`,
+        );
+      writeKeys.add(key);
+    }
+
+    const incoming = await stageFiles(
+      { ...options, projectRoot: root },
+      staging,
+    );
+    const plan = await planMerge(
+      { ...options, projectRoot: root },
+      incoming,
+      previous,
+    );
+    const { files, rewritten, rewriteFiles } = plan;
+    if (plan.cancelled)
+      return { files, rewritten, rewriteFiles, cancelled: true };
+    for (const { path, contents, expectedContents } of writes) {
+      const key = pathKey(root, path).toLowerCase();
+      const changesDeclaration =
+        contents !== expectedContents &&
+        [...incoming.keys()].some(
+          (incomingKey) => incomingKey.toLowerCase() === key,
+        );
+      const changesOnDisk = plan.mutations.some(
+        (mutation) => pathKey(root, mutation.path).toLowerCase() === key,
+      );
+      if (changesDeclaration || changesOnDisk) {
+        throw new CliError(
+          `The system files conflict with the prepared metadata at "${path}".` +
+            (key === 'package.json'
+              ? ' Retry with --skip-npm, then review the reported package requirements.'
+              : ''),
+        );
+      }
+    }
+    if (options.dryRun) return { files, rewritten, rewriteFiles };
+
+    const directory = staging;
+    await applyMutations(
+      root,
+      directory,
+      plan.mutations,
+      async () => {
+        // Read config and package metadata again after merging all staged system
+        // files. If either changed, roll back the entire file merge.
+        const metadata: Mutation[] = [];
+        for (const [index, write] of writes.entries()) {
+          const mutation = await writeMetadata(root, directory, index, write);
+          if (mutation) metadata.push(mutation);
+        }
+        const lockSource = serializeLock(plan.lock);
+        if (!sameSnapshot(await snapshot(root, lockPath), lockBefore)) {
+          throw new CliError(
+            'The project install lock changed while preparing the install. Retry the command.',
+          );
+        }
+        if (lockBefore?.signature !== sha256(lockSource)) {
+          const staged = join(directory, 'new-lock');
+          await fs.writeFile(
+            staged,
+            lockSource,
+            lockBefore ? { mode: lockBefore.mode } : undefined,
+          );
+          if (lockBefore) await fs.chmod(staged, lockBefore.mode);
+          metadata.push({ path: lockPath, before: lockBefore, staged });
+        }
+        return metadata;
+      },
+      () => {
+        keepBackups = true;
+      },
+    );
+    committed = true;
+    await pruneEmptyDirectories(root, plan.mutations);
+    return { files, rewritten, rewriteFiles };
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    let cleanupFailure: unknown;
+    if (staging && !keepBackups) {
+      try {
+        await fs.rm(staging, { recursive: true, force: true });
+      } catch (error) {
+        cleanupFailure ??= error;
+        log(
+          'warn',
+          `Could not clean up install staging at "${staging}": ${(error as Error).message}`,
+        );
+      }
+    }
+    if (guard) {
+      try {
+        await guard.close();
+        await fs.unlink(guardPath);
+      } catch (error) {
+        cleanupFailure ??= error;
+        log(
+          'warn',
+          `Could not clear the install guard "${guardPath}": ${(error as Error).message}`,
+        );
+      }
+    }
+    if (!failed && !committed && cleanupFailure) throw cleanupFailure;
+  }
+}

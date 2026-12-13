@@ -8,7 +8,7 @@ import type {
 import type { EmulsifySystemReference } from '@emulsify-cli/internal';
 
 import { dirname, join } from 'path';
-import { existsSync } from 'fs';
+import { existsSync, promises as fs } from 'fs';
 import { confirm, select, text } from '@clack/prompts';
 import {
   EMULSIFY_PROJECT_CONFIG_FILE,
@@ -18,24 +18,33 @@ import {
 } from '../lib/constants.js';
 import log from '../lib/log.js';
 import CliError from '../lib/CliError.js';
-import { note } from '../lib/session.js';
+import { markSessionMayHaveChanges, note } from '../lib/session.js';
 import getAvailableSystems from '../util/system/getAvailableSystems.js';
 import getGitRepoNameFromUrl from '../util/getGitRepoNameFromUrl.js';
 import cloneIntoCache from '../util/cache/cloneIntoCache.js';
 import getCachedItemCheckout from '../util/cache/getCachedItemCheckout.js';
 import getRepositoryLatestTag from '../util/getRepositoryLatestTag.js';
-import installComponentFromCache from '../util/project/installComponentFromCache.js';
 import {
   applyComponentNpmInstall,
   confirmComponentNpmInstall,
   formatAddedNpmPackages,
   getComponentNpmInstallReview,
   prepareComponentNpmInstall,
+  prepareComponentNpmWrite,
 } from '../util/project/installComponentNpmDependencies.js';
-import installGeneralAssetsFromCache from '../util/project/installGeneralAssetsFromCache.js';
 import { logComponentIdRewrites } from '../util/project/rewriteComponentIds.js';
+import { confirmDiscardFiles, logInstallReport } from './installReport.js';
+import {
+  getGeneralInstallAssets,
+  getInstallRepositoryRoot,
+  planCachedInstall,
+} from '../util/project/planCachedInstall.js';
+import {
+  readInstallLock,
+  runInstallTransaction,
+} from '../util/project/installTransaction.js';
+import normalizeRepositoryUrl from '../util/cache/normalizeRepositoryUrl.js';
 import getJsonFromCachedFile from '../util/cache/getJsonFromCachedFile.js';
-import setEmulsifyConfig from '../util/project/setEmulsifyConfig.js';
 import getEmulsifyConfig from '../util/project/getEmulsifyConfig.js';
 import findFileInCurrentPath from '../util/fs/findFileInCurrentPath.js';
 import executeScript from '../util/fs/executeScript.js';
@@ -729,6 +738,11 @@ export default async function systemInstall(
       : options.all === true;
   const componentsToInstall = selectSystemComponents(variantConf, installAll);
   const projectConfigPath = findFileInCurrentPath(EMULSIFY_PROJECT_CONFIG_FILE);
+  if (!projectConfigPath) {
+    throw new CliError(
+      'Unable to find the Emulsify project configuration for the installation.',
+    );
+  }
   const skipNpm = options.skipNpm === true;
   const npmPlan = await prepareComponentNpmInstall(
     systemConf.name,
@@ -739,12 +753,6 @@ export default async function systemInstall(
 
   let acceptedNpm = !skipNpm;
   if (guidedInstall) {
-    if (!projectConfigPath) {
-      throw new CliError(
-        'Unable to find the Emulsify project configuration for the installation review.',
-      );
-    }
-
     const plan = buildSystemInstallPlan(
       systemConf,
       variantConf,
@@ -777,52 +785,94 @@ export default async function systemInstall(
     );
   }
 
-  // Update emulsify project config.
   let added = 0;
   try {
-    await setEmulsifyConfig({
-      system: {
-        repository: repo.repository,
-        checkout: repo.checkout,
-      },
-      // @TODO: Because we don't yet support referenced variants, for now we only
-      // pass in the platform name.
-      variant: {
-        platform: variantConf.platform,
-        structureImplementations: variantConf.structureImplementations,
-      },
-    });
-  } catch (e) {
-    throw new CliError('Unable to update your Emulsify project configuration.');
-  }
-
-  try {
-    // Install all required components or all available components.
-    let rewritten = 0;
-    for (const component of componentsToInstall) {
-      rewritten += await installComponentFromCache(
-        systemConf,
-        variantConf,
-        component.name,
-        true,
+    const projectRoot = dirname(projectConfigPath);
+    const repository = normalizeRepositoryUrl(repo.repository);
+    const repositoryRoot = getInstallRepositoryRoot(
+      systemConf.name,
+      repository,
+      repo.checkout,
+    );
+    const expectedContents = await fs.readFile(projectConfigPath, 'utf8');
+    if (
+      JSON.stringify(JSON.parse(expectedContents)) !==
+      JSON.stringify(projectConfig)
+    ) {
+      throw new Error(
+        'project.emulsify.json changed during installation. Review it and retry.',
       );
     }
+    const projectWrites = [
+      {
+        path: projectConfigPath,
+        expectedContents,
+        contents: JSON.stringify(
+          {
+            ...projectConfig,
+            system: {
+              repository,
+              checkout: repo.checkout,
+            },
+            variant: {
+              platform: variantConf.platform,
+              structureImplementations: variantConf.structureImplementations,
+            },
+          },
+          null,
+          2,
+        ),
+      },
+    ];
+    const npmWrite = prepareComponentNpmWrite(npmPlan, acceptedNpm);
+    if (npmWrite) projectWrites.push(npmWrite);
+    const lock = await readInstallLock(projectRoot);
+    const currentOwnerNames = new Set(
+      variantConf.components.map(({ name }) => `component:${name}`),
+    );
+    // Keep optional components still offered by this variant when reinstalling
+    // essentials. Reconcile retired components and previously installed assets.
+    const retiredOwners =
+      lock && normalizeRepositoryUrl(lock.repository) === repository
+        ? lock.installedOwners.filter((owner) => !currentOwnerNames.has(owner))
+        : [];
+    const items = planCachedInstall(
+      repositoryRoot,
+      projectConfigPath,
+      variantConf,
+      componentsToInstall.map(({ name }) => name),
+      getGeneralInstallAssets(variantConf),
+    );
 
-    // Install all global files and folders.
-    rewritten += await installGeneralAssetsFromCache(systemConf, variantConf);
-    logComponentIdRewrites(rewritten);
-
+    markSessionMayHaveChanges();
+    const report = await runInstallTransaction({
+      projectRoot,
+      repositoryRoot,
+      repository,
+      checkout: repo.checkout,
+      systemName: systemConf.name,
+      machineName: projectConfig.project.machineName,
+      items,
+      uninstallOwners: retiredOwners.filter(
+        (owner) => !items.some((item) => item.owner === owner),
+      ),
+      expectedLock: lock ?? null,
+      discardChanges: options.discardChanges,
+      confirmDiscard: (files) => confirmDiscardFiles(files, options.yes),
+      projectWrites,
+    });
+    if (report.cancelled) return DECLINED_SUMMARY;
+    logInstallReport(report.files);
+    logComponentIdRewrites(report.rewritten);
     added = await applyComponentNpmInstall(npmPlan, acceptedNpm);
 
-    // Execute system install hook.
-    const hookPath = projectConfigPath
-      ? join(
-          dirname(projectConfigPath),
-          EMULSIFY_PROJECT_HOOK_FOLDER,
-          EMULSIFY_PROJECT_HOOK_SYSTEM_INSTALL,
-        )
-      : undefined;
-    if (hookPath && existsSync(hookPath)) {
+    // The existing project hook runs after the system files are installed.
+    const hookPath = join(
+      projectRoot,
+      EMULSIFY_PROJECT_HOOK_FOLDER,
+      EMULSIFY_PROJECT_HOOK_SYSTEM_INSTALL,
+    );
+    if (existsSync(hookPath)) {
       await executeScript(hookPath);
     }
   } catch (e) {

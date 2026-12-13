@@ -176,6 +176,10 @@ system
     '--skip-npm',
     'Report component npm packages without installing them.',
   )
+  .option(
+    '--discard-changes',
+    'Replace or delete changed project files after confirmation.',
+  )
   .action(withSession('emulsify system install', systemInstall));
 system
   .command('detach')
@@ -202,7 +206,14 @@ component
 component
   .command('install [name]')
   .description('Install one component from the installed system and variant')
-  .option('-f, --force', 'Replace an existing component destination.')
+  .option(
+    '-f, --force',
+    'Reinstall existing components while preserving project changes.',
+  )
+  .option(
+    '--discard-changes',
+    'Replace or delete changed project files after confirmation.',
+  )
   .option(
     '-y, --yes',
     'Accept the npm packages a component requires without prompting.',

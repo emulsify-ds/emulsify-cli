@@ -6,14 +6,11 @@ jest.mock('../lib/log', () => jest.fn());
 jest.mock('../util/project/getEmulsifyConfig', () => jest.fn());
 jest.mock('../util/cache/getJsonFromCachedFile', () => jest.fn());
 jest.mock('../util/cache/cloneIntoCache', () => jest.fn());
-jest.mock('../util/cache/copyItemFromCache', () => jest.fn());
+jest.mock('../util/project/installTransaction', () => ({
+  runInstallTransaction: jest.fn(),
+}));
 jest.mock('../util/fs/findFileInCurrentPath', () => jest.fn());
 jest.mock('../util/project/installDependencies', () => jest.fn());
-jest.mock('../util/project/rewriteComponentIds', () => ({
-  __esModule: true,
-  ...jest.requireActual('../util/project/rewriteComponentIds'),
-  default: jest.fn(),
-}));
 jest.mock('../lib/session', () => ({
   markSessionMayHaveChanges: jest.fn(),
   note: jest.fn(),
@@ -55,10 +52,9 @@ import {
 import getEmulsifyConfig from '../util/project/getEmulsifyConfig.js';
 import getJsonFromCachedFile from '../util/cache/getJsonFromCachedFile.js';
 import cloneIntoCache from '../util/cache/cloneIntoCache.js';
-import copyItemFromCache from '../util/cache/copyItemFromCache.js';
+import { runInstallTransaction } from '../util/project/installTransaction.js';
 import findFileInCurrentPath from '../util/fs/findFileInCurrentPath.js';
 import installDependencies from '../util/project/installDependencies.js';
-import rewriteComponentIds from '../util/project/rewriteComponentIds.js';
 import componentInstall from './componentInstall.js';
 
 const logMock = log as jest.Mock;
@@ -69,23 +65,13 @@ const getEmulsifyConfigMock = getEmulsifyConfig as jest.Mock;
 const getJsonFromCachedFileMock = getJsonFromCachedFile as jest.Mock;
 const cloneIntoCacheMock = cloneIntoCache as jest.Mock;
 const cloneSystemMock = jest.fn();
-const copyItemFromCacheMock = copyItemFromCache as jest.Mock;
+const installMock = jest.mocked(runInstallTransaction);
 const findFileInCurrentPathMock = findFileInCurrentPath as jest.Mock;
 const pathExistsMock = pathExists as jest.Mock;
 const confirmMock = confirm as jest.Mock;
 const selectMock = select as jest.Mock;
 const installDependenciesMock = installDependencies as jest.Mock;
-const rewriteComponentIdsMock = jest.mocked(rewriteComponentIds);
 const readFileMock = fs.readFile as jest.Mock;
-const openMock = jest.mocked(fs.open);
-const writeFileMock = jest.fn();
-const temporaryFileHandle = {
-  writeFile: writeFileMock,
-  chmod: jest.fn(),
-  sync: jest.fn(),
-  close: jest.fn(),
-} as unknown as Awaited<ReturnType<typeof fs.open>>;
-const renameMock = fs.rename as jest.Mock;
 const progress = { start: jest.fn(), stop: jest.fn(), error: jest.fn() };
 const originalStdinIsTTY = process.stdin.isTTY;
 
@@ -174,13 +160,31 @@ function declarePackages(packages: Record<string, Record<string, string>>) {
   });
 }
 
+function manifestWrite() {
+  return installMock.mock.calls[0]?.[0].projectWrites?.find(
+    ({ path }) => path === packageJsonPath,
+  );
+}
+
 function expectManifestDependencies(dependencies: Record<string, string>) {
-  expect(writeFileMock).toHaveBeenCalledTimes(1);
-  const [manifest] = writeFileMock.mock.calls[0];
-  const [temporaryFile] = openMock.mock.calls[0];
-  expect(JSON.parse(manifest)).toEqual({ name: 'theme', dependencies });
-  expect(renameMock).toHaveBeenCalledTimes(1);
-  expect(renameMock).toHaveBeenCalledWith(temporaryFile, packageJsonPath);
+  const write = manifestWrite();
+  expect(write?.path).toBe(packageJsonPath);
+  expect(JSON.parse(write!.contents)).toEqual({ name: 'theme', dependencies });
+}
+
+function expectInstall(names: string[], dryRun?: boolean) {
+  const request = installMock.mock.calls[0]?.[0];
+  expect(installMock).toHaveBeenCalledTimes(1);
+  expect(request?.dryRun).toBe(dryRun);
+  expect(request?.items).toEqual(
+    names.map((name) => ({
+      owner: `component:${name}`,
+      source: expect.stringContaining(
+        join('compound', 'components', '00-base', name),
+      ),
+      destination: componentPath(name),
+    })),
+  );
 }
 
 describe('componentInstall', () => {
@@ -192,15 +196,17 @@ describe('componentInstall', () => {
     cloneSystemMock.mockResolvedValue(undefined);
     getEmulsifyConfigMock.mockResolvedValue(projectConfig);
     getJsonFromCachedFileMock.mockResolvedValue(system);
-    copyItemFromCacheMock.mockResolvedValue(0);
-    rewriteComponentIdsMock.mockResolvedValue({ count: 0, files: [] });
+    installMock.mockResolvedValue({
+      files: [],
+      rewritten: 0,
+      rewriteFiles: [],
+    });
     findFileInCurrentPathMock.mockReturnValue(projectConfigPath);
     pathExistsMock.mockResolvedValue(false);
     confirmMock.mockResolvedValue(false);
     selectMock.mockResolvedValue('card');
     (existsSync as jest.Mock).mockReturnValue(false);
     (fs.stat as jest.Mock).mockResolvedValue({ mode: 0o644 });
-    openMock.mockResolvedValue(temporaryFileHandle);
     readFileMock.mockResolvedValue('{\n  "name": "theme"\n}\n');
     installDependenciesMock.mockResolvedValue('');
     (spinner as jest.Mock).mockReturnValue(progress);
@@ -370,20 +376,7 @@ describe('componentInstall', () => {
         },
       ],
     });
-    expect(copyItemFromCacheMock).toHaveBeenNthCalledWith(
-      1,
-      'systems',
-      ['compound', 'components/00-base', 'button'],
-      componentPath('button'),
-      true,
-    );
-    expect(copyItemFromCacheMock).toHaveBeenNthCalledWith(
-      2,
-      'systems',
-      ['compound', 'components/00-base', 'icon'],
-      componentPath('icon'),
-      true,
-    );
+    expectInstall(['button', 'icon']);
   });
 
   it('installs all components when the interactive all choice is selected', async () => {
@@ -393,14 +386,7 @@ describe('componentInstall', () => {
 
     await componentInstall(undefined, {});
 
-    expect(copyItemFromCacheMock).toHaveBeenCalledTimes(3);
-    expect(copyItemFromCacheMock).toHaveBeenNthCalledWith(
-      3,
-      'systems',
-      ['compound', 'components/00-base', 'card'],
-      componentPath('card'),
-      true,
-    );
+    expectInstall(['button', 'icon', 'card']);
   });
 
   it('throws when the requested component is not found', async () => {
@@ -413,21 +399,7 @@ describe('componentInstall', () => {
     await componentInstall('', { all: true });
 
     expect(selectMock).not.toHaveBeenCalled();
-    expect(copyItemFromCacheMock).toHaveBeenCalledTimes(3);
-    expect(copyItemFromCacheMock).toHaveBeenNthCalledWith(
-      1,
-      'systems',
-      ['compound', 'components/00-base', 'button'],
-      componentPath('button'),
-      true,
-    );
-    expect(copyItemFromCacheMock).toHaveBeenNthCalledWith(
-      3,
-      'systems',
-      ['compound', 'components/00-base', 'card'],
-      componentPath('card'),
-      true,
-    );
+    expectInstall(['button', 'icon', 'card']);
   });
 
   it('installs a component and its dependencies on the happy path', async () => {
@@ -435,24 +407,8 @@ describe('componentInstall', () => {
       'Installed 2 components',
     );
 
-    expect(copyItemFromCacheMock).toHaveBeenNthCalledWith(
-      1,
-      'systems',
-      ['compound', 'components/00-base', 'button'],
-      componentPath('button'),
-      true,
-    );
-    expect(copyItemFromCacheMock).toHaveBeenNthCalledWith(
-      2,
-      'systems',
-      ['compound', 'components/00-base', 'icon'],
-      componentPath('icon'),
-      true,
-    );
-    expect(logMock).toHaveBeenCalledWith(
-      'success',
-      'Success! The button component has been added to your project.',
-    );
+    expectInstall(['button', 'icon']);
+
     // The dependency list reads as a block rather than a log line.
     expect(noteMock).toHaveBeenCalledWith('  → icon', 'Also installed');
   });
@@ -466,25 +422,18 @@ describe('componentInstall', () => {
   });
 
   it('previews a single component install without copying in dry-run mode', async () => {
-    rewriteComponentIdsMock.mockImplementationOnce(async (source) => ({
-      count: 1,
-      files: [join(source, 'card.twig')],
-    }));
+    installMock.mockResolvedValueOnce({
+      rewritten: 1,
+      files: [],
+      rewriteFiles: [join('components', '00-base', 'card', 'card.twig')],
+    });
 
     await expect(componentInstall('card', { dryRun: true })).resolves.toBe(
       'Dry run complete',
     );
 
     expect(confirmMock).not.toHaveBeenCalled();
-    expect(copyItemFromCacheMock).not.toHaveBeenCalled();
-    expect(rewriteComponentIdsMock).toHaveBeenCalledWith(
-      expect.stringContaining(
-        join('compound', 'components', '00-base', 'card'),
-      ),
-      'compound',
-      'cornflake',
-      { dryRun: true },
-    );
+    expectInstall(['card'], true);
     expect(logMock).toHaveBeenCalledWith(
       'info',
       expect.stringContaining(
@@ -509,7 +458,7 @@ describe('componentInstall', () => {
     await componentInstall('button', { dryRun: true });
 
     expect(confirmMock).not.toHaveBeenCalled();
-    expect(copyItemFromCacheMock).not.toHaveBeenCalled();
+    expectInstall(['button', 'icon'], true);
     expect(logMock).toHaveBeenCalledWith(
       'info',
       expect.stringContaining('Dependencies:\n  - icon'),
@@ -530,7 +479,7 @@ describe('componentInstall', () => {
     await componentInstall('card', { dryRun: true });
 
     expect(confirmMock).not.toHaveBeenCalled();
-    expect(copyItemFromCacheMock).not.toHaveBeenCalled();
+    expectInstall(['card'], true);
     expect(logMock).toHaveBeenCalledWith(
       'info',
       expect.stringContaining('Destination exists: yes'),
@@ -538,24 +487,18 @@ describe('componentInstall', () => {
     expect(logMock).toHaveBeenCalledWith(
       'info',
       expect.stringContaining(
-        'Real run would: prompt before replacing or skipping',
+        'Real run would: prompt before merging or skipping',
       ),
     );
   });
 
-  it('installs a component when no project config path is found for destination checks', async () => {
+  it('fails before staging when the project config path is no longer available', async () => {
     findFileInCurrentPathMock.mockReturnValueOnce(undefined);
 
-    await expect(componentInstall('card', {})).resolves.toBe(
-      'Installed 1 component',
+    await expect(componentInstall('card', {})).rejects.toThrow(
+      'Unable to find the Emulsify project to install components into.',
     );
-
-    expect(copyItemFromCacheMock).toHaveBeenCalledWith(
-      'systems',
-      ['compound', 'components/00-base', 'card'],
-      componentPath('card'),
-      false,
-    );
+    expect(installMock).not.toHaveBeenCalled();
   });
 
   it('plans every accepted overwrite before starting any component copies', async () => {
@@ -567,21 +510,16 @@ describe('componentInstall', () => {
     expect(confirmMock).toHaveBeenCalledTimes(2);
     expect(confirmMock).toHaveBeenNthCalledWith(1, {
       message:
-        'The component "button" already exists. Would you like to replace it?',
+        'The component "button" already exists. Would you like to reinstall it and keep project changes?',
       initialValue: false,
     });
     expect(confirmMock.mock.invocationCallOrder[1]).toBeLessThan(
-      copyItemFromCacheMock.mock.invocationCallOrder[0],
+      installMock.mock.invocationCallOrder[0],
     );
     expect(
       jest.mocked(markSessionMayHaveChanges).mock.invocationCallOrder[0],
-    ).toBeLessThan(copyItemFromCacheMock.mock.invocationCallOrder[0]);
-    expect(copyItemFromCacheMock).toHaveBeenCalledWith(
-      'systems',
-      ['compound', 'components/00-base', 'button'],
-      componentPath('button'),
-      true,
-    );
+    ).toBeLessThan(installMock.mock.invocationCallOrder[0]);
+    expectInstall(['button', 'icon']);
   });
 
   it('starts no copies when the second overwrite prompt is cancelled', async () => {
@@ -596,7 +534,7 @@ describe('componentInstall', () => {
     await expect(installation).rejects.toHaveProperty('exitCode', 130);
 
     expect(confirmMock).toHaveBeenCalledTimes(2);
-    expect(copyItemFromCacheMock).not.toHaveBeenCalled();
+    expect(installMock).not.toHaveBeenCalled();
     expect(markSessionMayHaveChanges).not.toHaveBeenCalled();
   });
 
@@ -606,12 +544,7 @@ describe('componentInstall', () => {
     await componentInstall('card', { force: true });
 
     expect(confirmMock).not.toHaveBeenCalled();
-    expect(copyItemFromCacheMock).toHaveBeenCalledWith(
-      'systems',
-      ['compound', 'components/00-base', 'card'],
-      componentPath('card'),
-      true,
-    );
+    expectInstall(['card']);
   });
 
   it('includes dependency context when prompting to overwrite a dependency', async () => {
@@ -624,16 +557,10 @@ describe('componentInstall', () => {
 
     expect(confirmMock).toHaveBeenCalledWith({
       message:
-        'The component "icon" (required by "button") already exists. Would you like to replace it?',
+        'The component "icon" (required by "button") already exists. Would you like to reinstall it and keep project changes?',
       initialValue: false,
     });
-    expect(copyItemFromCacheMock).toHaveBeenNthCalledWith(
-      2,
-      'systems',
-      ['compound', 'components/00-base', 'icon'],
-      componentPath('icon'),
-      true,
-    );
+    expectInstall(['button', 'icon']);
   });
 
   it('skips installation when an existing component overwrite is declined', async () => {
@@ -648,7 +575,7 @@ describe('componentInstall', () => {
       'info',
       'Skipping installation of component "button".',
     );
-    expect(copyItemFromCacheMock).not.toHaveBeenCalled();
+    expect(installMock).not.toHaveBeenCalled();
   });
 
   it('rejects an existing destination without opening an overwrite prompt when stdin is non-interactive', async () => {
@@ -656,75 +583,28 @@ describe('componentInstall', () => {
     pathExistsMock.mockResolvedValue(true);
 
     await expect(componentInstall('card', {})).rejects.toThrow(
-      'The component "card" already exists. Pass --force to replace existing components in non-interactive mode.',
+      'The component "card" already exists. Pass --force to reinstall it in non-interactive mode.',
     );
 
     expect(confirmMock).not.toHaveBeenCalled();
-    expect(copyItemFromCacheMock).not.toHaveBeenCalled();
+    expect(installMock).not.toHaveBeenCalled();
     expect(logMock).not.toHaveBeenCalled();
   });
 
-  it('reports dependency installation failures and rejects', async () => {
-    copyItemFromCacheMock
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new Error('missing dependency'));
-
-    await expect(componentInstall('button', { force: true })).rejects.toThrow(
-      'Unable to install icon: missing dependency',
+  it('reports a failed transaction without reporting partial success', async () => {
+    installMock.mockRejectedValueOnce(
+      new Error('Missing cached file for icon'),
     );
-
-    expect(logMock).toHaveBeenCalledWith(
-      'warn',
-      'The following dependencies could not be installed:\n  → icon',
-    );
-  });
-
-  it('reports non-Error dependency installation failures and rejects', async () => {
-    copyItemFromCacheMock
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce('missing dependency');
-
-    await expect(componentInstall('button', { force: true })).rejects.toThrow(
-      'Unable to install icon: missing dependency',
-    );
-
-    expect(logMock).toHaveBeenCalledWith(
-      'warn',
-      'The following dependencies could not be installed:\n  → icon',
-    );
-  });
-
-  it('rejects for non-Error root component installation failures', async () => {
-    copyItemFromCacheMock.mockRejectedValueOnce('copy failed');
-
-    await expect(componentInstall('button', { force: true })).rejects.toThrow(
-      'Unable to install button: copy failed',
-    );
-  });
-
-  it('rejects for root component installation failures', async () => {
-    copyItemFromCacheMock.mockRejectedValueOnce(new Error('copy failed'));
-
-    await expect(componentInstall('button', { force: true })).rejects.toThrow(
-      'Unable to install button: copy failed',
-    );
-  });
-
-  it('settles every --all install before rejecting a partial failure', async () => {
-    copyItemFromCacheMock
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new Error('copy failed'))
-      .mockResolvedValueOnce(undefined);
 
     await expect(componentInstall('', { all: true })).rejects.toThrow(
-      'Unable to install icon: copy failed',
+      'Missing cached file for icon',
     );
 
-    expect(logMock).toHaveBeenCalledWith(
-      'success',
-      'Success! The card component has been added to your project.',
+    expectInstall(['button', 'icon', 'card']);
+    expect(noteMock).not.toHaveBeenCalledWith(
+      expect.any(String),
+      'Also installed',
     );
-    expect(copyItemFromCacheMock).toHaveBeenCalledTimes(3);
   });
 
   it('uses the project config path to check existing destinations', async () => {
@@ -733,12 +613,7 @@ describe('componentInstall', () => {
     expect(findFileInCurrentPathMock).toHaveBeenCalledWith(
       EMULSIFY_PROJECT_CONFIG_FILE,
     );
-    expect(copyItemFromCacheMock).toHaveBeenCalledWith(
-      'systems',
-      ['compound', 'components/00-base', 'button'],
-      componentPath('button'),
-      false,
-    );
+    expectInstall(['button', 'icon']);
   });
 
   describe('npm packages', () => {
@@ -767,11 +642,12 @@ describe('componentInstall', () => {
         confirmationOrder,
       );
       expect(confirmationOrder).toBeLessThan(
-        copyItemFromCacheMock.mock.invocationCallOrder[0],
+        installMock.mock.invocationCallOrder[0],
       );
-      expect(confirmationOrder).toBeLessThan(
-        writeFileMock.mock.invocationCallOrder[0],
+      expect(installMock.mock.invocationCallOrder[0]).toBeLessThan(
+        installDependenciesMock.mock.invocationCallOrder[0],
       );
+      expectManifestDependencies({ popup: '^1.0.0', swiper: '^11.2.0' });
       expect(installDependenciesMock).toHaveBeenCalledWith(projectRoot, {
         ignoreScripts: true,
       });
@@ -790,12 +666,12 @@ describe('componentInstall', () => {
       );
 
       expect(confirmMock).toHaveBeenCalledTimes(1);
-      expect(copyItemFromCacheMock).toHaveBeenCalledTimes(1);
+      expect(installMock).toHaveBeenCalledTimes(1);
       expect(noteMock).toHaveBeenCalledWith(
         expect.stringMatching(/swiper@\^11\.2\.0[^\n]*skipped/u),
         'npm packages',
       );
-      expect(writeFileMock).not.toHaveBeenCalled();
+      expect(manifestWrite()?.contents).toBe(manifestWrite()?.expectedContents);
       expect(installDependenciesMock).not.toHaveBeenCalled();
     });
 
@@ -827,8 +703,8 @@ describe('componentInstall', () => {
       });
 
       expect(confirmMock).not.toHaveBeenCalled();
-      expect(copyItemFromCacheMock).not.toHaveBeenCalled();
-      expect(writeFileMock).not.toHaveBeenCalled();
+      expect(installMock).not.toHaveBeenCalled();
+      expect(manifestWrite()?.contents).toBe(manifestWrite()?.expectedContents);
       expect(installDependenciesMock).not.toHaveBeenCalled();
     });
 
@@ -848,9 +724,9 @@ describe('componentInstall', () => {
         message: 'Add these npm packages?',
         initialValue: false,
       });
-      expect(copyItemFromCacheMock).not.toHaveBeenCalled();
+      expect(installMock).not.toHaveBeenCalled();
       expect(markSessionMayHaveChanges).not.toHaveBeenCalled();
-      expect(writeFileMock).not.toHaveBeenCalled();
+      expect(manifestWrite()?.contents).toBe(manifestWrite()?.expectedContents);
       expect(installDependenciesMock).not.toHaveBeenCalled();
     });
 
@@ -871,7 +747,7 @@ describe('componentInstall', () => {
       expect(confirmMock).toHaveBeenCalledTimes(2);
       expect(confirmMock).toHaveBeenNthCalledWith(1, {
         message:
-          'The component "icon" (required by "button") already exists. Would you like to replace it?',
+          'The component "icon" (required by "button") already exists. Would you like to reinstall it and keep project changes?',
         initialValue: false,
       });
       expect(confirmMock).toHaveBeenNthCalledWith(2, {
@@ -886,19 +762,14 @@ describe('componentInstall', () => {
         expect.stringContaining('swiper'),
         expect.any(String),
       );
-      expect(copyItemFromCacheMock).toHaveBeenCalledTimes(1);
-      expect(copyItemFromCacheMock).toHaveBeenCalledWith(
-        'systems',
-        ['compound', 'components/00-base', 'button'],
-        componentPath('button'),
-        false,
-      );
+      expect(installMock).toHaveBeenCalledTimes(1);
+      expectInstall(['button']);
       expect(readFileMock).toHaveBeenCalledWith(packageJsonPath, 'utf8');
       expect(confirmMock.mock.invocationCallOrder[0]).toBeLessThan(
         readFileMock.mock.invocationCallOrder[0],
       );
       expect(confirmMock.mock.invocationCallOrder[1]).toBeLessThan(
-        copyItemFromCacheMock.mock.invocationCallOrder[0],
+        installMock.mock.invocationCallOrder[0],
       );
       expectManifestDependencies({ popup: '^1.0.0' });
       expect(installDependenciesMock).toHaveBeenCalledTimes(1);
@@ -921,9 +792,9 @@ describe('componentInstall', () => {
       );
 
       expect(confirmMock).toHaveBeenCalledTimes(1);
-      expect(copyItemFromCacheMock).not.toHaveBeenCalled();
+      expect(installMock).not.toHaveBeenCalled();
       expect(readFileMock).not.toHaveBeenCalled();
-      expect(writeFileMock).not.toHaveBeenCalled();
+      expect(manifestWrite()?.contents).toBe(manifestWrite()?.expectedContents);
       expect(installDependenciesMock).not.toHaveBeenCalled();
       expect(markSessionMayHaveChanges).not.toHaveBeenCalled();
     });
@@ -945,7 +816,7 @@ describe('componentInstall', () => {
           componentInstall(undefined, { all: mode === '--all', yes: true }),
         ).resolves.toBe('Installed 3 components · added 2 npm packages');
 
-        expect(copyItemFromCacheMock).toHaveBeenCalledTimes(3);
+        expect(installMock).toHaveBeenCalledTimes(1);
         expectManifestDependencies({ popup: '^1.0.0', swiper: '^11.2.0' });
         expect(installDependenciesMock).toHaveBeenCalledTimes(1);
         expect(installDependenciesMock).toHaveBeenCalledWith(projectRoot, {
@@ -982,8 +853,10 @@ describe('componentInstall', () => {
           expect.stringMatching(/menu@\^2\.0\.0 .*needs attention/u),
         );
         expect(confirmMock).not.toHaveBeenCalled();
-        expect(copyItemFromCacheMock).not.toHaveBeenCalled();
-        expect(writeFileMock).not.toHaveBeenCalled();
+        expect(installMock.mock.calls[0]?.[0].dryRun).toBe(true);
+        expect(manifestWrite()?.contents).toBe(
+          manifestWrite()?.expectedContents,
+        );
         expect(installDependenciesMock).not.toHaveBeenCalled();
       },
     );
@@ -1006,8 +879,8 @@ describe('componentInstall', () => {
         'info',
         expect.stringContaining(`${packageJsonPath} does not exist`),
       );
-      expect(copyItemFromCacheMock).not.toHaveBeenCalled();
-      expect(writeFileMock).not.toHaveBeenCalled();
+      expect(installMock.mock.calls[0]?.[0].dryRun).toBe(true);
+      expect(manifestWrite()?.contents).toBe(manifestWrite()?.expectedContents);
       expect(installDependenciesMock).not.toHaveBeenCalled();
     });
 
@@ -1029,7 +902,7 @@ describe('componentInstall', () => {
         );
 
         expect(confirmMock).not.toHaveBeenCalled();
-        expect(copyItemFromCacheMock).toHaveBeenCalledTimes(1);
+        expect(installMock).toHaveBeenCalledTimes(1);
         expect(noteMock).toHaveBeenCalledWith(
           expect.stringContaining(
             'npm install "swiper@^11.2.0" "popup@>=1 <2"',
@@ -1042,7 +915,9 @@ describe('componentInstall', () => {
             'npm packages',
           );
         }
-        expect(writeFileMock).not.toHaveBeenCalled();
+        expect(manifestWrite()?.contents).toBe(
+          manifestWrite()?.expectedContents,
+        );
         expect(installDependenciesMock).not.toHaveBeenCalled();
       },
     );
@@ -1050,12 +925,7 @@ describe('componentInstall', () => {
     it('keeps component files and the updated manifest when npm fails', async () => {
       declarePackages({ card: { swiper: '^11.2.0' } });
       installDependenciesMock.mockImplementationOnce(async () => {
-        expect(copyItemFromCacheMock).toHaveBeenCalledWith(
-          'systems',
-          ['compound', 'components/00-base', 'card'],
-          componentPath('card'),
-          false,
-        );
+        expectInstall(['card']);
         expectManifestDependencies({ swiper: '^11.2.0' });
         throw new Error('  npm error ERESOLVE\n');
       });
@@ -1099,16 +969,16 @@ describe('componentInstall', () => {
 
     it('skips the package step when a component cannot be copied', async () => {
       declarePackages({ icon: { swiper: '^11.2.0' } });
-      copyItemFromCacheMock
-        .mockResolvedValueOnce(undefined)
-        .mockRejectedValueOnce(new Error('copy failed'));
+      installMock.mockRejectedValueOnce(
+        new Error('Unable to install icon: copy failed'),
+      );
 
       await expect(componentInstall('button', { yes: true })).rejects.toThrow(
         'Unable to install icon: copy failed',
       );
 
       expect(readFileMock).toHaveBeenCalledWith(packageJsonPath, 'utf8');
-      expect(writeFileMock).not.toHaveBeenCalled();
+      expectManifestDependencies({ swiper: '^11.2.0' });
       expect(installDependenciesMock).not.toHaveBeenCalled();
     });
 
@@ -1124,9 +994,9 @@ describe('componentInstall', () => {
         'System "compound", component "icon", npm package "swiper" must use a valid semver range.',
       );
       expect(confirmMock).toHaveBeenCalledTimes(2);
-      expect(copyItemFromCacheMock).not.toHaveBeenCalled();
+      expect(installMock).not.toHaveBeenCalled();
       expect(readFileMock).not.toHaveBeenCalled();
-      expect(writeFileMock).not.toHaveBeenCalled();
+      expect(manifestWrite()?.contents).toBe(manifestWrite()?.expectedContents);
       expect(installDependenciesMock).not.toHaveBeenCalled();
     });
 
@@ -1157,16 +1027,18 @@ describe('componentInstall', () => {
             'info',
             expect.stringContaining('safe@^2.0.0'),
           );
-          expect(copyItemFromCacheMock).not.toHaveBeenCalled();
+          expect(installMock.mock.calls[0][0].dryRun).toBe(true);
         } else {
           expect(noteMock).toHaveBeenCalledWith(
             expect.stringContaining('safe@^2.0.0'),
             'npm packages',
           );
-          expect(copyItemFromCacheMock).toHaveBeenCalledTimes(3);
+          expect(installMock).toHaveBeenCalledTimes(1);
         }
         expect(confirmMock).not.toHaveBeenCalled();
-        expect(writeFileMock).not.toHaveBeenCalled();
+        expect(manifestWrite()?.contents).toBe(
+          manifestWrite()?.expectedContents,
+        );
         expect(installDependenciesMock).not.toHaveBeenCalled();
       },
     );
@@ -1192,8 +1064,10 @@ describe('componentInstall', () => {
           `card needs npm packages (swiper@^11.2.0), but ${packageJsonPath}`,
         );
         expect(confirmMock).toHaveBeenCalledTimes(1);
-        expect(copyItemFromCacheMock).not.toHaveBeenCalled();
-        expect(writeFileMock).not.toHaveBeenCalled();
+        expect(installMock).not.toHaveBeenCalled();
+        expect(manifestWrite()?.contents).toBe(
+          manifestWrite()?.expectedContents,
+        );
         expect(installDependenciesMock).not.toHaveBeenCalled();
       },
     );
@@ -1216,7 +1090,7 @@ describe('componentInstall', () => {
         'warn',
         expect.stringContaining('npm install "swiper@^11.2.0"'),
       );
-      expect(writeFileMock).not.toHaveBeenCalled();
+      expect(manifestWrite()?.contents).toBe(manifestWrite()?.expectedContents);
       expect(installDependenciesMock).not.toHaveBeenCalled();
     });
 
@@ -1234,7 +1108,7 @@ describe('componentInstall', () => {
         'warn',
         expect.stringContaining('swiper is declared in peerDependencies'),
       );
-      expect(JSON.parse(writeFileMock.mock.calls[0][0])).toEqual({
+      expect(JSON.parse(manifestWrite()!.contents)).toEqual({
         peerDependencies: { swiper: '^11.2.0' },
         dependencies: { swiper: '^11.2.0' },
       });
@@ -1261,7 +1135,7 @@ describe('componentInstall', () => {
         ),
         'npm packages',
       );
-      expect(writeFileMock).not.toHaveBeenCalled();
+      expect(manifestWrite()?.contents).toBe(manifestWrite()?.expectedContents);
       expect(installDependenciesMock).not.toHaveBeenCalled();
     });
 
@@ -1282,8 +1156,8 @@ describe('componentInstall', () => {
         expect.stringContaining('Package manager: pnpm'),
         'npm package review',
       );
-      expect(writeFileMock).toHaveBeenCalledTimes(1);
-      expect(JSON.parse(writeFileMock.mock.calls[0][0])).toEqual({
+      expect(manifestWrite()).toBeDefined();
+      expect(JSON.parse(manifestWrite()!.contents)).toEqual({
         name: 'theme',
         packageManager: 'pnpm@9.15.0',
         dependencies: { swiper: '^11.2.0' },
