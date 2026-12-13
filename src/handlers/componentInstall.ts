@@ -23,6 +23,7 @@ import {
   planCachedInstall,
 } from '../util/project/planCachedInstall.js';
 import { runInstallTransaction } from '../util/project/installTransaction.js';
+import planProjectConfigWrite from '../util/project/planProjectConfigWrite.js';
 import findFileInCurrentPath from '../util/fs/findFileInCurrentPath.js';
 import { requireInteractiveTerminal, runPrompt } from '../util/prompt/index.js';
 import { withEmulsifySystem } from './hofs/withEmulsifySystem.js';
@@ -130,7 +131,7 @@ export default async function componentInstall(
 
   // Load the configured system and variant before resolving component installs.
   const context = await withEmulsifySystem('install components', { refresh });
-  const { emulsifyConfig, systemConf, variantConf } = context;
+  const { emulsifyConfig, systemName, systemConf, variantConf } = context;
 
   if (needsSelection) {
     const selection = await runPrompt<ComponentInstallSelection>({
@@ -245,7 +246,7 @@ export default async function componentInstall(
     ));
   const { repository, checkout } = emulsifyConfig.system;
   const repositoryRoot = getInstallRepositoryRoot(
-    systemConf.name,
+    systemName,
     repository,
     checkout,
   );
@@ -255,7 +256,11 @@ export default async function componentInstall(
     variantConf,
     plan.map(({ name }) => name),
   );
+  const projectWrites = dryRun
+    ? []
+    : [await planProjectConfigWrite(projectConfigPath, emulsifyConfig)];
   const npmWrite = prepareComponentNpmWrite(npmPlan, acceptedNpm);
+  if (npmWrite) projectWrites.push(npmWrite);
   if (!dryRun) markSessionMayHaveChanges();
   const report = await runInstallTransaction({
     projectRoot,
@@ -268,7 +273,7 @@ export default async function componentInstall(
     dryRun,
     discardChanges,
     confirmDiscard: (files) => confirmDiscardFiles(files, yes),
-    projectWrites: npmWrite ? [npmWrite] : [],
+    projectWrites,
   });
   if (report.cancelled)
     return 'Component install cancelled. No project files were changed.';

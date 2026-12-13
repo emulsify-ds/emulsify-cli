@@ -46,6 +46,7 @@ type InstallAsset = {
   path: string;
   destinationPath: string;
   owner: string;
+  kind?: 'directory' | 'file';
 };
 
 export function getInstallRepositoryRoot(
@@ -68,10 +69,12 @@ export function getGeneralInstallAssets(
     ...(variant.directories ?? []).map((asset) => ({
       ...asset,
       owner: `directory:${asset.name}`,
+      kind: 'directory' as const,
     })),
     ...(variant.files ?? []).map((asset) => ({
       ...asset,
       owner: `file:${asset.name}`,
+      kind: 'file' as const,
     })),
   ];
 }
@@ -101,7 +104,7 @@ export function planCachedInstall(
         owner: `component:${name}`,
       };
     }),
-    ...assets.map(({ path, destinationPath, owner }) => ({
+    ...assets.map(({ path, destinationPath, owner, kind }) => ({
       destination: safeResolveWithin(
         projectRoot,
         destinationPath,
@@ -109,6 +112,7 @@ export function planCachedInstall(
       ),
       source: safeResolveWithin(repositoryRoot, path, 'Asset source'),
       owner,
+      kind,
     })),
   ];
 }

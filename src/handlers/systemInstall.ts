@@ -8,8 +8,8 @@ import type {
 import type { EmulsifySystemReference } from '@emulsify-cli/internal';
 
 import { dirname, join } from 'path';
-import { existsSync, promises as fs } from 'fs';
-import { confirm, select, text } from '@clack/prompts';
+import { existsSync } from 'fs';
+import { confirm, multiselect, select, text } from '@clack/prompts';
 import {
   EMULSIFY_PROJECT_CONFIG_FILE,
   EMULSIFY_SYSTEM_CONFIG_FILE,
@@ -43,6 +43,7 @@ import {
   readInstallLock,
   runInstallTransaction,
 } from '../util/project/installTransaction.js';
+import planProjectConfigWrite from '../util/project/planProjectConfigWrite.js';
 import normalizeRepositoryUrl from '../util/cache/normalizeRepositoryUrl.js';
 import getJsonFromCachedFile from '../util/cache/getJsonFromCachedFile.js';
 import getEmulsifyConfig from '../util/project/getEmulsifyConfig.js';
@@ -62,6 +63,11 @@ import buildSystemInstallPlan, {
   selectSystemComponents,
   type SystemInstallPlan,
 } from '../util/system/buildSystemInstallPlan.js';
+
+import {
+  getDesignInstallAssets,
+  selectVariantDesign,
+} from '../util/system/variantDesign.js';
 
 const MISSING_SYSTEM_SOURCE_ERROR =
   'No component system source was provided. Pass a built-in system name as the positional argument, or pass both --repository <repository> and --checkout <branch, tag, or commit>.';
@@ -258,7 +264,7 @@ async function promptForSystemInstallChoice(): Promise<
 
 async function promptForCustomRepository(
   step: number,
-  total: number,
+  total?: number,
 ): Promise<string> {
   return runPrompt<string>({
     prompt: () => {
@@ -277,7 +283,7 @@ async function promptForCustomRepository(
 
 async function promptForCustomCheckout(
   step: number,
-  total: number,
+  total?: number,
 ): Promise<string> {
   return runPrompt<string>({
     prompt: () => {
@@ -333,7 +339,7 @@ async function promptForVariantChoice(
   projectPlatform: Platform,
   systemName: string,
   nonInteractiveError: string,
-  wizardStep?: { step: number; total: number },
+  wizardStep?: { step: number; total?: number },
 ): Promise<EmulsifyVariant> {
   const rankedVariants = rankPlatformVariants(variants, projectPlatform);
   const recommendation = selectCompatiblePlatformVariant(
@@ -474,6 +480,76 @@ async function promptForInstallScope(
   });
 }
 
+function designPromptCount(
+  variant: EmulsifyVariant,
+  { skin, themes }: InstallSystemHandlerOptions,
+): number {
+  return (
+    Number(skin === undefined && Boolean(variant.skins)) +
+    Number(themes === undefined && Boolean(variant.themes?.items.length))
+  );
+}
+
+async function promptForInstallDesign(
+  variant: EmulsifyVariant,
+  options: InstallSystemHandlerOptions,
+  nextStep: () => void,
+) {
+  // Validate explicit flags before opening the additional prompts.
+  let { skin, themes } = options;
+  selectVariantDesign(variant, options);
+  if (skin === undefined && variant.skins) {
+    const { items, default: defaultSkin } = variant.skins;
+    skin = await runPrompt<string>({
+      prompt: () => {
+        nextStep();
+        return select({
+          message: 'Which skin?',
+          options: [
+            ...items.map(({ name, label, description }) => ({
+              value: name,
+              label,
+              hint: description,
+            })),
+            {
+              value: 'none',
+              label: 'None',
+              hint: 'Install the structure without a skin.',
+            },
+          ],
+          initialValue: defaultSkin,
+        });
+      },
+      nonInteractive: {
+        error: 'Pass --skin <name|none> in non-interactive mode.',
+      },
+    });
+  }
+  if (themes === undefined && variant.themes?.items.length) {
+    const { items } = variant.themes;
+    const selected = await runPrompt<string[]>({
+      prompt: () => {
+        nextStep();
+        return multiselect({
+          message: 'Which themes?',
+          options: items.map(({ name, label, description }) => ({
+            value: name,
+            label,
+            hint: description,
+          })),
+          initialValues: items.map(({ name }) => name),
+          required: false,
+        });
+      },
+      nonInteractive: {
+        error: 'Pass --themes <all|none|names> in non-interactive mode.',
+      },
+    });
+    themes = selected.join(',') || 'none';
+  }
+  return selectVariantDesign(variant, { skin, themes });
+}
+
 function formatDestinationList(destinations: string[]): string {
   return destinations.length > 0 ? destinations.join(', ') : 'none';
 }
@@ -496,6 +572,7 @@ export function formatSystemInstallReview(
   plan: SystemInstallPlan,
   installAll: boolean,
   npmPackages: string[] = [],
+  design?: ReturnType<typeof selectVariantDesign>,
 ): string {
   const continuationIndent = '                 ';
   const installRows = [
@@ -519,6 +596,24 @@ export function formatSystemInstallReview(
     `  Source         ${formatRepositorySource(repository)}`,
     `  Component set  ${formatPlatformLabel(variant.platform)}`,
     `  Scope          ${installAll ? 'Everything' : 'Essentials only'}`,
+    ...(variant.skins && design
+      ? [
+          `  Skin           ${design.skins.at(-1)?.label ?? 'None'}${
+            design.skins.length > 1
+              ? ` (extends ${design.skins
+                  .slice(0, -1)
+                  .map(({ label }) => label)
+                  .reverse()
+                  .join(', ')})`
+              : ''
+          }`,
+        ]
+      : []),
+    ...(variant.themes && design
+      ? [
+          `  Themes         ${design.themes.map(({ label }) => label).join(', ') || 'None'}`,
+        ]
+      : []),
     `  Will install   ${installRows[0]}`,
     ...installRows.slice(1).map((row) => `${continuationIndent}${row}`),
     `  npm packages   ${npmPackages.join(`\n${continuationIndent}`) || 'none'}`,
@@ -604,12 +699,8 @@ export default async function systemInstall(
       wizardTotalSteps = 2 + (options.variant ? 0 : 1) + (options.all ? 0 : 1);
     } else {
       wizardTotalSteps = 4 + (options.variant ? 0 : 1) + (options.all ? 0 : 1);
-      const repository = (
-        await promptForCustomRepository(++wizardStep, wizardTotalSteps)
-      ).trim();
-      const checkout = (
-        await promptForCustomCheckout(++wizardStep, wizardTotalSteps)
-      ).trim();
+      const repository = (await promptForCustomRepository(++wizardStep)).trim();
+      const checkout = (await promptForCustomCheckout(++wizardStep)).trim();
       repo = await getSystemRepoInfo(undefined, {
         ...options,
         repository,
@@ -717,12 +808,20 @@ export default async function systemInstall(
       );
     }
 
+    const possibleTotals = new Set(
+      (systemConf.variants ?? []).map(
+        (candidate) => wizardTotalSteps + designPromptCount(candidate, options),
+      ),
+    );
     variantConf = await promptForVariantChoice(
       systemConf.variants || [],
       projectPlatform,
       systemConf.name,
       getVariantPromptErrorMessage(systemConf),
-      { step: ++wizardStep, total: wizardTotalSteps },
+      {
+        step: ++wizardStep,
+        total: possibleTotals.size === 1 ? [...possibleTotals][0] : undefined,
+      },
     );
   } else {
     variantConf = await resolveSystemVariant(
@@ -732,10 +831,17 @@ export default async function systemInstall(
     );
   }
 
+  wizardTotalSteps += designPromptCount(variantConf, options);
   const installAll =
     guidedInstall && !options.all
       ? await promptForInstallScope(variantConf, ++wizardStep, wizardTotalSteps)
       : options.all === true;
+  const design = guidedInstall
+    ? await promptForInstallDesign(variantConf, options, () =>
+        showWizardStep(++wizardStep, wizardTotalSteps),
+      )
+    : selectVariantDesign(variantConf, options);
+  const designAssets = getDesignInstallAssets(variantConf, design);
   const componentsToInstall = selectSystemComponents(variantConf, installAll);
   const projectConfigPath = findFileInCurrentPath(EMULSIFY_PROJECT_CONFIG_FILE);
   if (!projectConfigPath) {
@@ -758,6 +864,7 @@ export default async function systemInstall(
       variantConf,
       installAll,
       projectConfigPath,
+      designAssets,
     );
     const confirmed = await promptForInstallConfirmation(
       formatSystemInstallReview(
@@ -768,6 +875,7 @@ export default async function systemInstall(
         plan,
         installAll,
         getComponentNpmInstallReview(npmPlan, skipNpm)?.lines,
+        design,
       ),
       ++wizardStep,
       wizardTotalSteps,
@@ -794,35 +902,18 @@ export default async function systemInstall(
       repository,
       repo.checkout,
     );
-    const expectedContents = await fs.readFile(projectConfigPath, 'utf8');
-    if (
-      JSON.stringify(JSON.parse(expectedContents)) !==
-      JSON.stringify(projectConfig)
-    ) {
-      throw new Error(
-        'project.emulsify.json changed during installation. Review it and retry.',
-      );
-    }
     const projectWrites = [
-      {
-        path: projectConfigPath,
-        expectedContents,
-        contents: JSON.stringify(
-          {
-            ...projectConfig,
-            system: {
-              repository,
-              checkout: repo.checkout,
-            },
-            variant: {
-              platform: variantConf.platform,
-              structureImplementations: variantConf.structureImplementations,
-            },
-          },
-          null,
-          2,
-        ),
-      },
+      await planProjectConfigWrite(projectConfigPath, projectConfig, {
+        system: {
+          repository,
+          checkout: repo.checkout,
+          ...(design.skin === undefined ? {} : { skin: design.skin }),
+        },
+        variant: {
+          platform: variantConf.platform,
+          structureImplementations: variantConf.structureImplementations,
+        },
+      }),
     ];
     const npmWrite = prepareComponentNpmWrite(npmPlan, acceptedNpm);
     if (npmWrite) projectWrites.push(npmWrite);
@@ -834,17 +925,33 @@ export default async function systemInstall(
     // essentials. Reconcile retired components and previously installed assets.
     const retiredOwners =
       lock && normalizeRepositoryUrl(lock.repository) === repository
-        ? lock.installedOwners.filter((owner) => !currentOwnerNames.has(owner))
+        ? [
+            ...new Set([
+              ...lock.installedOwners,
+              ...Object.values(lock.files).flatMap(({ owners }) => owners),
+            ]),
+          ].filter((owner) => !currentOwnerNames.has(owner))
         : [];
     const items = planCachedInstall(
       repositoryRoot,
       projectConfigPath,
       variantConf,
       componentsToInstall.map(({ name }) => name),
-      getGeneralInstallAssets(variantConf),
+      [...getGeneralInstallAssets(variantConf), ...designAssets],
     );
 
     markSessionMayHaveChanges();
+    const installOwners = [
+      ...design.skins.map(({ name }) => `skin:${name}`),
+      ...design.themes.map(({ name }) => `theme:${name}`),
+    ];
+    const selectedOwners = new Set([
+      ...installOwners,
+      ...items.map(({ owner }) => owner),
+    ]);
+    const uninstallOwners = retiredOwners.filter(
+      (owner) => !selectedOwners.has(owner),
+    );
     const report = await runInstallTransaction({
       projectRoot,
       repositoryRoot,
@@ -853,9 +960,8 @@ export default async function systemInstall(
       systemName: systemConf.name,
       machineName: projectConfig.project.machineName,
       items,
-      uninstallOwners: retiredOwners.filter(
-        (owner) => !items.some((item) => item.owner === owner),
-      ),
+      installOwners,
+      uninstallOwners,
       expectedLock: lock ?? null,
       discardChanges: options.discardChanges,
       confirmDiscard: (files) => confirmDiscardFiles(files, options.yes),
@@ -864,6 +970,15 @@ export default async function systemInstall(
     if (report.cancelled) return DECLINED_SUMMARY;
     logInstallReport(report.files);
     logComponentIdRewrites(report.rewritten);
+    if (
+      variantConf.themes &&
+      (design.themes.length > 0 ||
+        uninstallOwners.some(
+          (owner) => owner.startsWith('theme:') || owner === 'theme-shared',
+        ))
+    ) {
+      log('info', variantConf.themes.rebuild);
+    }
     added = await applyComponentNpmInstall(npmPlan, acceptedNpm);
 
     // The existing project hook runs after the system files are installed.

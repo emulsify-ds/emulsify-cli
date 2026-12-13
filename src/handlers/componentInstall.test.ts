@@ -6,6 +6,7 @@ jest.mock('../lib/log', () => jest.fn());
 jest.mock('../util/project/getEmulsifyConfig', () => jest.fn());
 jest.mock('../util/cache/getJsonFromCachedFile', () => jest.fn());
 jest.mock('../util/cache/cloneIntoCache', () => jest.fn());
+jest.mock('../util/project/planProjectConfigWrite', () => jest.fn());
 jest.mock('../util/project/installTransaction', () => ({
   runInstallTransaction: jest.fn(),
 }));
@@ -52,6 +53,7 @@ import {
 import getEmulsifyConfig from '../util/project/getEmulsifyConfig.js';
 import getJsonFromCachedFile from '../util/cache/getJsonFromCachedFile.js';
 import cloneIntoCache from '../util/cache/cloneIntoCache.js';
+import planProjectConfigWrite from '../util/project/planProjectConfigWrite.js';
 import { runInstallTransaction } from '../util/project/installTransaction.js';
 import findFileInCurrentPath from '../util/fs/findFileInCurrentPath.js';
 import installDependencies from '../util/project/installDependencies.js';
@@ -196,6 +198,11 @@ describe('componentInstall', () => {
     cloneSystemMock.mockResolvedValue(undefined);
     getEmulsifyConfigMock.mockResolvedValue(projectConfig);
     getJsonFromCachedFileMock.mockResolvedValue(system);
+    jest.mocked(planProjectConfigWrite).mockResolvedValue({
+      path: projectConfigPath,
+      expectedContents: JSON.stringify(projectConfig),
+      contents: JSON.stringify(projectConfig),
+    });
     installMock.mockResolvedValue({
       files: [],
       rewritten: 0,

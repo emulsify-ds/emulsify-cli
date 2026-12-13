@@ -65,6 +65,12 @@
               },
               "files": {
                 "$ref": "variant.json#/definitions/files"
+              },
+              "skins": {
+                "$ref": "variant.json#/definitions/skins"
+              },
+              "themes": {
+                "$ref": "variant.json#/definitions/themes"
               }
             },
             "required": ["platform", "structureImplementations", "components"]

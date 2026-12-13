@@ -118,6 +118,15 @@ export type Files = {
   description?: string;
   [k: string]: unknown;
 }[];
+/**
+ * A name that can be passed as one selection in the CLI.
+ */
+export type DesignName = string;
+/**
+ * Relative path within the system repository or project root.
+ */
+export type DesignPath = string;
+export type DesignAssets = DesignAsset[];
 
 export interface EmulsifyVariant {
   platform: PlatformExpression;
@@ -125,5 +134,51 @@ export interface EmulsifyVariant {
   components: Components;
   directories?: Directories;
   files?: Files;
+  skins?: Skins;
+  themes?: Themes;
+  [k: string]: unknown;
+}
+/**
+ * Installable skins and the default skin for this variant.
+ */
+export interface Skins {
+  default: DesignName;
+  items: {
+    name: DesignName;
+    label: string;
+    description: string;
+    extends?: DesignName;
+    path: DesignPath;
+    destinationPath: DesignPath;
+    assets: {
+      directories?: DesignAssets;
+      files?: DesignAssets;
+      [k: string]: unknown;
+    };
+    [k: string]: unknown;
+  }[];
+  [k: string]: unknown;
+}
+export interface DesignAsset {
+  path: DesignPath;
+  destinationPath: DesignPath;
+  [k: string]: unknown;
+}
+/**
+ * Installable themes, shared theme files, and a rebuild reminder.
+ */
+export interface Themes {
+  files: DesignAssets;
+  items: {
+    name: DesignName;
+    label: string;
+    description: string;
+    files: DesignAssets;
+    [k: string]: unknown;
+  }[];
+  /**
+   * A line to print after changing installed themes.
+   */
+  rebuild: string;
   [k: string]: unknown;
 }

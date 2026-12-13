@@ -7,6 +7,7 @@ jest.mock('../util/system/getAvailableSystems', () => jest.fn());
 jest.mock('../util/cache/cloneIntoCache', () => jest.fn());
 jest.mock('../util/cache/getCachedItemCheckout', () => jest.fn());
 jest.mock('../util/getRepositoryLatestTag', () => jest.fn());
+jest.mock('node:fs/promises', () => ({ readFile: jest.fn() }));
 jest.mock('../util/project/installTransaction', () => ({
   readInstallLock: jest.fn(),
   runInstallTransaction: jest.fn(),
@@ -32,17 +33,25 @@ jest.mock('@clack/prompts', () => {
     __esModule: true,
     CANCEL_SYMBOL,
     confirm: jest.fn(),
+    multiselect: jest.fn(),
     select: jest.fn(),
     text: jest.fn(),
     isCancel: (value: unknown) => value === CANCEL_SYMBOL,
   };
 });
 
+import { readFile as readProjectFile } from 'node:fs/promises';
 import fs from 'fs';
 import { join, resolve } from 'path';
 import { pathToFileURL } from 'url';
 import type { EmulsifySystem, EmulsifyVariant } from '@emulsify-cli/config';
-import { CANCEL_SYMBOL, confirm, select, text } from '@clack/prompts';
+import {
+  CANCEL_SYMBOL,
+  confirm,
+  multiselect,
+  select,
+  text,
+} from '@clack/prompts';
 import log from '../lib/log.js';
 import { note, spinner } from '../lib/session.js';
 import {
@@ -407,6 +416,7 @@ describe('systemInstall', () => {
     jest.clearAllMocks();
     confirmMock.mockReset();
     textMock.mockReset();
+    jest.mocked(multiselect).mockReset();
     selectMock.mockReset();
     setStdinIsTTY(false);
     // The handler clones systems through a higher-order cache helper.
@@ -422,11 +432,12 @@ describe('systemInstall', () => {
     });
     installDependenciesMock.mockResolvedValue('npm installed packages');
     spinnerMock.mockReturnValue(progress);
-    readFileMock.mockImplementation(async (path) =>
-      path === projectConfigPath
-        ? JSON.stringify(await getEmulsifyConfigMock.mock.results[0].value)
-        : '{"name":"fixture"}',
-    );
+    readFileMock.mockResolvedValue('{"name":"fixture"}');
+    jest
+      .mocked(readProjectFile)
+      .mockImplementation(async () =>
+        JSON.stringify(await getEmulsifyConfigMock.mock.results[0].value),
+      );
     getJsonFromCachedFileMock.mockResolvedValue(system);
     getEmulsifyConfigMock.mockResolvedValue(projectConfig);
     // A found project config plus an existing hook covers the optional hook branch.
@@ -730,8 +741,8 @@ describe('systemInstall', () => {
     });
     expectComponents('button', 'card');
     expect(logMock).toHaveBeenCalledWith('info', wizardStep(1));
-    expect(logMock).toHaveBeenCalledWith('info', wizardStep(2, 6));
-    expect(logMock).toHaveBeenCalledWith('info', wizardStep(3, 6));
+    expect(logMock).toHaveBeenCalledWith('info', wizardStep(2));
+    expect(logMock).toHaveBeenCalledWith('info', wizardStep(3));
     expect(logMock).toHaveBeenCalledWith('info', wizardStep(4, 6));
     expect(logMock).toHaveBeenCalledWith('info', wizardStep(5, 6));
     expect(logMock).toHaveBeenCalledWith('info', wizardStep(6, 6));
@@ -1176,6 +1187,115 @@ describe('systemInstall', () => {
     await systemInstall('compound', {});
 
     expectComponents('button', 'card');
+  });
+
+  it('offers labelled skin and theme choices and reviews the actual selection', async () => {
+    const designedVariant: EmulsifyVariant = {
+      ...variant,
+      skins: {
+        default: 'classic',
+        items: [
+          {
+            name: 'classic',
+            label: 'Classic',
+            description: 'Original styling',
+            path: 'styles/classic',
+            destinationPath: 'styles/classic',
+            assets: {},
+          },
+          {
+            name: 'air',
+            label: 'Air',
+            description: 'Glass styling',
+            extends: 'classic',
+            path: 'styles/air',
+            destinationPath: 'styles/air',
+            assets: {},
+          },
+        ],
+      },
+      themes: {
+        files: [
+          {
+            path: 'themes/palette.json',
+            destinationPath: 'themes/palette.json',
+          },
+        ],
+        items: [
+          {
+            name: 'dawn',
+            label: 'Dawn',
+            description: 'Light palette',
+            files: [
+              { path: 'themes/dawn.json', destinationPath: 'themes/dawn.json' },
+            ],
+          },
+          {
+            name: 'night',
+            label: 'Night',
+            description: 'Dark palette',
+            files: [
+              {
+                path: 'themes/night.json',
+                destinationPath: 'themes/night.json',
+              },
+            ],
+          },
+        ],
+        rebuild: 'Rebuild the theme output.',
+      },
+    };
+    getJsonFromCachedFileMock.mockResolvedValueOnce({
+      ...system,
+      variants: [designedVariant],
+    });
+    setStdinIsTTY(true);
+    queueBuiltInWizard();
+    selectMock.mockResolvedValueOnce('air');
+    jest.mocked(multiselect).mockResolvedValueOnce(['night']);
+
+    await systemInstall(undefined, {});
+
+    expect(selectMock).toHaveBeenNthCalledWith(4, {
+      message: 'Which skin?',
+      options: [
+        { value: 'classic', label: 'Classic', hint: 'Original styling' },
+        { value: 'air', label: 'Air', hint: 'Glass styling' },
+        {
+          value: 'none',
+          label: 'None',
+          hint: 'Install the structure without a skin.',
+        },
+      ],
+      initialValue: 'classic',
+    });
+    expect(multiselect).toHaveBeenCalledWith({
+      message: 'Which themes?',
+      options: [
+        { value: 'dawn', label: 'Dawn', hint: 'Light palette' },
+        { value: 'night', label: 'Night', hint: 'Dark palette' },
+      ],
+      initialValues: ['dawn', 'night'],
+      required: false,
+    });
+    expect(noteMock).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /Skin +Air \(extends Classic\)[\s\S]*Themes +Night/u,
+      ),
+      'Review',
+    );
+    expect(logMock).toHaveBeenCalledWith('info', wizardStep(6, 6));
+    expect(logMock).toHaveBeenCalledWith('info', 'Rebuild the theme output.');
+    expect(plannedConfig().system.skin).toBe('air');
+    expect(
+      installMock.mock.calls[0][0].items.map(({ owner }) => owner),
+    ).toEqual([
+      'component:button',
+      'skin:classic',
+      'skin:air',
+      'theme-shared',
+      'theme:night',
+    ]);
   });
 
   it('uses --yes to install all components and packages without prompting', async () => {

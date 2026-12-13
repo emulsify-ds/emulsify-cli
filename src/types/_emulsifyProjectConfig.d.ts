@@ -115,6 +115,10 @@ export interface EmulsifyProjectConfiguration {
      * Commit, branch, or tag of the system this project is utilizing
      */
     checkout: string;
+    /**
+     * Active skin name, or none to build without a skin.
+     */
+    skin?: string;
   };
   /**
    * Contains information about the Emulsify system this project is utilizing

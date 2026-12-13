@@ -44,6 +44,22 @@ describe('getEmulsifyConfig', () => {
     await expect(getEmulsifyConfig()).resolves.toEqual(wordpressProjectConfig);
   });
 
+  it.each(['classic', 'none'])(
+    'accepts system.skin set to %s',
+    async (skin) => {
+      const config = {
+        ...projectConfig,
+        system: {
+          repository: 'https://example.com/test-system.git',
+          checkout: 'main',
+          skin,
+        },
+      };
+      loadJsonFileMock.mockResolvedValueOnce(config);
+      await expect(getEmulsifyConfig()).resolves.toEqual(config);
+    },
+  );
+
   it('accepts shared starter and Emulsify Core configuration fields', async () => {
     const sharedProjectConfig = {
       ...projectConfig,

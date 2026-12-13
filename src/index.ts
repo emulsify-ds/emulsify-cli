@@ -180,6 +180,14 @@ system
     '--discard-changes',
     'Replace or delete changed project files after confirmation.',
   )
+  .option(
+    '--skin <name|none>',
+    'Install the selected skin and its ancestors. Defaults to the system skin.',
+  )
+  .option(
+    '--themes <all|none|names>',
+    'Install all, none, or a comma-separated list of themes. Defaults to all.',
+  )
   .action(withSession('emulsify system install', systemInstall));
 system
   .command('detach')
