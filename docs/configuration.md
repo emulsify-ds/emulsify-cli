@@ -107,6 +107,7 @@ additional keys inside `storybook`.
 | ---------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `system.repository`                | Yes                           | Git repository containing the selected system. Must be a URL ending in `.git` for commands that parse the system name.              |
 | `system.checkout`                  | Yes                           | Commit, branch, or tag used for the cached system.                                                                                  |
+| `system.skin`                      | For variants with skins       | Selected skin name, or `"none"` to build without a skin. |
 | `variant.platform`                 | Yes                           | Selected system variant platform string. It may be concrete, such as `wordpress`, or an expression such as `drupal \|\| wordpress`. |
 | `variant.structureImplementations` | Yes                           | Project-relative directories for each named system structure.                                                                       |
 
@@ -121,6 +122,25 @@ Variant compatibility examples:
 ```
 
 `variant.platform: "none"` is generic and can be selected by any concrete project platform. A project with `project.platform: "none"` can install any compatible component library system; if multiple variants are equally compatible, the CLI prompts in an interactive terminal or errors in non-interactive mode.
+
+Choose the skin with `emulsify skin use <name>` or switch it off with
+`emulsify skin use none`. Restart your development build and Storybook to
+use the selected skin.
+
+## Install Lock
+
+Commit `emulsify.lock.json` alongside `project.emulsify.json`. The CLI writes
+the lock at the project root after a successful file install using a stable
+key order. It records the system repository and checkout, the installed
+component and asset selections, and each installed file's project-relative
+path, ownership, and SHA-256 hash after any component ID rewrites.
+
+Later installs compare each local file with the last installed hash. This
+lets the CLI preserve edits, restore a missing file, and remove an obsolete
+file that still matches its hash. If a file has no lock entry, the CLI
+preserves it unless the incoming copy matches it or you confirm
+`--discard-changes`. Keep the lock when detaching a system so the next install
+can still protect project edits. See [system reinstallation](./systems.md#reinstall-or-update-a-system).
 
 ## Structure Implementations
 

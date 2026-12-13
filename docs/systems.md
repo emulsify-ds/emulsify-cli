@@ -39,7 +39,7 @@ Which system?
   Cancel
 ```
 
-The built-in path has four decisions:
+The built-in path starts with these decisions.
 
 1. **System/source.** Choose Compound, Emulsify UI Kit, or another repository.
 2. **Component set.** Choose a system variant. The CLI displays a plain-language
@@ -49,10 +49,11 @@ The built-in path has four decisions:
 3. **Installation scope.** Choose `Essentials only` to install components marked
    `required: true` and their component dependencies, or `Everything` to install
    every component. Both choices show a component count.
-4. **Review.** Check the system and checkout, repository source, component set,
-   selected scope, component and asset counts and destinations, and the npm
-   packages to add before confirming. The review shows each package's range,
-   the components that require it, and the package manager.
+4. **Skin and themes.** If the variant declares them, choose a skin and the
+   themes to install. The choices show each item's label and description.
+5. **Review.** Check the system, checkout, repository source, component set,
+   scope, and any design choices. The review lists the install destinations
+   and each npm package's range, requesting components, and package manager.
 
 The repository is downloaded and its configuration validated before the
 component-set and review screens can be built. This may populate the isolated
@@ -77,8 +78,8 @@ Install a component system                                Step 4 of 4
 ```
 
 Use `-y, --yes` to render and accept that final review without opening the
-confirmation prompt. It supplies no earlier answer: source, component set, and
-scope choices are still required, so the guided installer still needs a TTY.
+confirmation prompt. The guided installer still needs a TTY for earlier
+choices that you leave unspecified.
 
 Choosing `Cancel` at the source picker, or declining the final review, exits
 without changing project configuration or destinations:
@@ -99,10 +100,12 @@ For a built-in system, the command:
 4. Clones the system into the local Emulsify cache.
 5. Reads and validates `system.emulsify.json` from the cached system.
 6. Selects the reviewed component set in guided mode, or resolves the best compatible variant for `project.platform` in direct mode. `--variant` selects an exact expression in direct mode.
-7. Selects essential components and their declared dependencies, or all components.
+7. Selects essential components and their declared dependencies, or all
+   components, and resolves the skin and theme choices.
 8. Confirms the final review in guided mode or asks for consent before adding npm packages in direct mode.
-9. Writes `system` and `variant` entries into `project.emulsify.json`.
-10. Installs the selected components and variant-level general files and directories.
+9. Stages the selected components, general assets, skins, themes, and config.
+10. Installs the staged files with the lock file and the new `system` and
+    `variant` entries in `project.emulsify.json`.
 11. Handles the selected components' [npm packages](./components.md#npm-packages)
     before running the project install hook.
 
@@ -129,7 +132,29 @@ Use `--all` to install every component in the selected variant during system ins
 emulsify system install compound --all
 ```
 
+### Choose Skins And Themes
+
+For a variant that declares [skins and themes](#declare-skins-and-themes),
+`--skin <name>` installs the selected skin, its ancestors, and their assets.
+The manifest's default skin is selected when you omit the flag.
+`--skin none` skips all skin packages. `--themes <name,name…>` installs the
+selected themes and their shared files. `--themes all` is the default, and
+`--themes none` skips both the named and shared theme files.
+
+```bash
+emulsify system install --repository /absolute/path/to/example-system --checkout v1.0.0 --skin air --themes light,dark --yes
+emulsify system install --repository /absolute/path/to/example-system --checkout v1.0.0 --skin none --themes none --yes
+```
+
+Each flag requires its corresponding declaration on the selected variant.
+After installing the system, use [the skin and theme commands](./cli-reference.md#skin-list)
+to manage the choices from the project. The CLI prints the system's rebuild
+instruction after a theme change. Run it from your project when you want to
+rebuild the resulting theme assets.
+
 ## Install A Custom System
+
+Use a credential-free repository URL and a Git credential helper or SSH for private systems. The project configuration and install lock record the repository.
 
 Choose `Bring your own` in the guided installer to be prompted for the
 repository and checkout, or use `--repository` and `--checkout` together for a
@@ -194,8 +219,8 @@ emulsify system detach
 
 The command removes only the top-level `system` and `variant` entries from the
 nearest `project.emulsify.json`. It does not edit or remove components, project
-assets, generated files, or any other configuration. The cached system clone is
-also retained, making it quick to install the same system again. Use
+assets, generated files, or any other configuration. The install lock and
+cached system clone stay in place for a later reinstall. Use
 `emulsify cache clear` separately when every cached repository should be
 removed.
 
@@ -224,6 +249,28 @@ For the refine-then-publish workflow:
 
 `system create` creates a fresh scaffold and does not import components from the
 detached project automatically.
+
+## Reinstall Or Update A System
+
+Detach the system and install the desired checkout. The CLI reads
+[`emulsify.lock.json`](./configuration.md#install-lock) to tell which files
+are unchanged. It updates unmodified files, restores missing files still
+in the incoming checkout, and removes unmodified files that are no longer
+part of the installation. It preserves files you added and files you edited,
+and reports each preserved conflict with the cached system path when there
+is an incoming file to compare. Components still offered by the variant stay
+installed when reinstalling only essentials. The new skin and theme selection
+determines which previously installed design files are eligible for removal.
+
+Use `--discard-changes` to replace or delete conflicting files on purpose.
+The CLI lists those files for confirmation. Use `--yes` with it to accept all
+listed changes without a prompt.
+
+The CLI stages and commits the files it manages, including config, the lock,
+and dependency edits to `package.json`, before running npm or the project's
+install hook. A failure during the file install rolls those changes back. If
+the subsequent npm command fails, run `npm install --ignore-scripts` in the
+project root to finish installing packages.
 
 ## Author A Standalone System
 
@@ -418,6 +465,9 @@ After a successful install, `project.emulsify.json` includes system and variant 
 
 The exact checkout, selected variant `platform` string, and structure mappings come from the installed system. If the selected system variant used `"platform": "drupal || wordpress"`, that original expression is stored in the project `variant.platform` value so later component commands can rehydrate the same variant.
 
+When the variant declares skins, `system.skin` records the selected skin or
+`"none"`. See [project configuration](./configuration.md#system-and-variant-configuration).
+
 System installation preserves existing project settings, including the optional
 top-level [`storybook` object](./configuration.md#storybook-configuration).
 
@@ -460,6 +510,8 @@ Each variant used by the CLI must include:
 | `components`               | Yes      | Installable component definitions.                            |
 | `directories`              | No       | General directories copied during system install.             |
 | `files`                    | No       | General files copied during system install.                   |
+| `skins`                    | No       | Optional skin packages, inheritance, and the default skin.    |
+| `themes`                   | No       | Optional themes, shared files, and a rebuild instruction.     |
 
 Each item in a variant's `components` array supports these fields.
 
@@ -493,6 +545,77 @@ unknown component properties on every command that loads a system, including
 `system install`, `component list`, `component install`, and `component create`.
 Do not publish a system using `npmDependencies` until the forward-compatible
 2.4.x patch has been released and your users have had time to upgrade.
+
+### Declare Skins And Themes
+
+Add `skins` and `themes` to the variants that support those choices.
+In `skins`, `default` names an entry in `items`. Each skin has a name,
+label, description, source `path`, project `destinationPath`, and an
+`assets` object. Use `assets: {}` when the package needs no extra files.
+Optional `assets.directories` and `assets.files` lists each use `path`
+and `destinationPath`. An optional `extends` names a parent skin from the
+same variant. Inheritance cannot form a cycle.
+
+In `themes`, `files` lists the shared files and `items` lists the named
+themes. Each theme has a name, label, description, and a `files` list.
+The `rebuild` field is the instruction printed after changing installed
+themes. The CLI leaves that step to the project.
+
+For example, a variant can contain these declarations alongside its
+`platform`, `structureImplementations`, and `components`.
+
+```json
+{
+  "skins": {
+    "default": "classic",
+    "items": [
+      {
+        "name": "classic",
+        "label": "Classic",
+        "description": "The original design.",
+        "path": "src/skins/classic",
+        "destinationPath": "src/skins/classic",
+        "assets": {
+          "directories": [{ "path": "assets/fonts", "destinationPath": "assets/fonts" }]
+        }
+      },
+      {
+        "name": "air",
+        "label": "Air",
+        "description": "A design with translucent surfaces.",
+        "extends": "classic",
+        "path": "src/skins/air",
+        "destinationPath": "src/skins/air",
+        "assets": {}
+      }
+    ]
+  },
+  "themes": {
+    "files": [{ "path": "src/themes/palette.json", "destinationPath": "src/themes/palette.json" }],
+    "items": [
+      {
+        "name": "light",
+        "label": "Light",
+        "description": "A light palette.",
+        "files": [{ "path": "src/themes/light.json", "destinationPath": "src/themes/light.json" }]
+      },
+      {
+        "name": "dark",
+        "label": "Dark",
+        "description": "A dark palette.",
+        "files": [{ "path": "src/themes/dark.json", "destinationPath": "src/themes/dark.json" }]
+      }
+    ],
+    "rebuild": "Run npm run tokens:build to rebuild the theme assets."
+  }
+}
+```
+
+Names are unique within each list and contain no whitespace or commas. The
+CLI reserves `none` for skin and theme selections, and `all` for themes.
+Use forward slashes in paths. Source paths stay inside the system repository
+and destination paths stay inside the project. Declare optional packages and
+assets here so the selection controls can skip them.
 
 ## Variant Platform Compatibility
 
