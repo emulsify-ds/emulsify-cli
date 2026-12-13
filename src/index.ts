@@ -10,6 +10,7 @@ import componentList from './handlers/componentList.js';
 import componentInstall from './handlers/componentInstall.js';
 import componentCreate from './handlers/componentCreate.js';
 import componentEjectTemplates from './handlers/componentEjectTemplates.js';
+import { skinAdd, skinList, skinRemove, skinUse } from './handlers/skin.js';
 import audit from './handlers/audit.js';
 import cacheClear from './handlers/cacheClear.js';
 import CliError from './lib/CliError.js';
@@ -296,6 +297,31 @@ component
   .action(
     withSession('emulsify component eject-templates', componentEjectTemplates),
   );
+
+const skin = program
+  .command('skin')
+  .description('Manage skins for the installed system');
+skin
+  .command('list')
+  .description('List installed and available skins')
+  .action(withSession('emulsify skin list', skinList));
+skin
+  .command('use <name|none>')
+  .description('Switch to an installed skin or structure only')
+  .action(withSession('emulsify skin use', skinUse));
+skin
+  .command('add <name>')
+  .description('Install a skin, its ancestors, and its assets')
+  .option(
+    '--discard-changes',
+    'Replace or delete changed project files after confirmation.',
+  )
+  .option('-y, --yes', 'Confirm discarding the listed project changes.')
+  .action(withSession('emulsify skin add', skinAdd));
+skin
+  .command('remove <name>')
+  .description('Remove an inactive, unmodified skin')
+  .action(withSession('emulsify skin remove', skinRemove));
 
 // Cache sub-commands.
 const cache = program
