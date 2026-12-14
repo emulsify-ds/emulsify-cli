@@ -12,7 +12,7 @@ import {
   writeProjectConfig,
 } from './design-fixture.mjs';
 
-test('system install uses the default skin and all themes', () => {
+test('system install uses the default skin and all legacy manifest colorways', () => {
   const root = createProject('default-design');
   assert.equal(config(root).system.skin, 'linen');
   assert.equal(existsSync(join(root, 'design/skins/linen/skin.json')), true);
@@ -23,7 +23,7 @@ test('system install uses the default skin and all themes', () => {
   assert.equal(read(root, 'design/themes/palette.tokens.json'), 'palette\n');
 });
 
-test('system install includes inherited skins and only selected themes', () => {
+test('system install includes inherited skins and accepts the legacy selection flag', () => {
   const root = createProject('selected-design', [
     '--skin',
     'silk',
@@ -44,7 +44,7 @@ test('system install skips all optional design files when both selections are no
   const root = createProject('no-design', [
     '--skin',
     'none',
-    '--themes',
+    '--colorways',
     'none',
   ]);
   assert.equal(config(root).system.skin, 'none');
@@ -58,7 +58,8 @@ test('system install rejects design flags on variants without their declarations
   const root = writeProjectConfig('unsupported-design');
   for (const [flag, error] of [
     ['--skin', /does not declare skins/],
-    ['--themes', /does not declare themes/],
+    ['--themes', /does not declare colorways/],
+    ['--colorways', /does not declare colorways/],
   ]) {
     assert.match(
       installSystem(root, ['--variant', 'drupal', flag, 'none'], 1),
@@ -67,6 +68,21 @@ test('system install rejects design flags on variants without their declarations
     assert.equal(config(root).system, undefined);
     assert.equal(existsSync(join(root, 'emulsify.lock.json')), false);
   }
+});
+
+test('system install reports conflicting colorway selection flags', () => {
+  const root = writeProjectConfig('conflicting-colorway-flags');
+  const output = installSystem(
+    root,
+    ['--colorways', 'dawn', '--themes', 'dusk'],
+    1,
+  );
+  assert.match(
+    output,
+    /--colorways and its legacy alias --themes cannot be used together/,
+  );
+  assert.equal(config(root).system, undefined);
+  assert.equal(existsSync(join(root, 'emulsify.lock.json')), false);
 });
 
 test('detach and reinstall keep settings and skins edited by the project', () => {

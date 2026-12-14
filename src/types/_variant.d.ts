@@ -127,6 +127,15 @@ export type DesignName = string;
  */
 export type DesignPath = string;
 export type DesignAssets = DesignAsset[];
+export type ColorwayFiles = {
+  path: DesignPath;
+  destinationPath: DesignPath;
+  /**
+   * Relative path within the system repository or project root.
+   */
+  legacyDestinationPath?: string;
+  [k: string]: unknown;
+}[];
 
 export interface EmulsifyVariant {
   platform: PlatformExpression;
@@ -135,7 +144,8 @@ export interface EmulsifyVariant {
   directories?: Directories;
   files?: Files;
   skins?: Skins;
-  themes?: Themes;
+  colorways?: Colorways;
+  themes?: Colorways;
   [k: string]: unknown;
 }
 /**
@@ -165,19 +175,19 @@ export interface DesignAsset {
   [k: string]: unknown;
 }
 /**
- * Installable themes, shared theme files, and a rebuild reminder.
+ * Installable colorways, shared colorway files, and a rebuild reminder.
  */
-export interface Themes {
-  files: DesignAssets;
+export interface Colorways {
+  files: ColorwayFiles;
   items: {
     name: DesignName;
     label: string;
     description: string;
-    files: DesignAssets;
+    files: ColorwayFiles;
     [k: string]: unknown;
   }[];
   /**
-   * A line to print after changing installed themes.
+   * A line to print after changing installed colorways.
    */
   rebuild: string;
   [k: string]: unknown;

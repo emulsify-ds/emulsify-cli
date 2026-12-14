@@ -23,6 +23,7 @@ declare module '@emulsify-cli/handlers' {
     variant?: PlatformExpression | void;
     all?: boolean;
     skin?: string;
+    colorways?: string;
     themes?: string;
     discardChanges?: boolean;
     /** Report component npm packages without changing the project manifest or running npm. */

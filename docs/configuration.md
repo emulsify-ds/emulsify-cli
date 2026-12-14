@@ -134,6 +134,9 @@ the lock at the project root after a successful file install using a stable
 key order. It records the system repository and checkout, the installed
 component and asset selections, and each installed file's project-relative
 path, ownership, and SHA-256 hash after any component ID rewrites.
+New locks record named colorway owners as `colorway:<name>` and shared
+owners as `colorway-shared`. The CLI also reads prior `theme:<name>` and
+`theme-shared` owners and writes their canonical names on the next install.
 
 Later installs compare each local file with the last installed hash. This
 lets the CLI preserve edits, restore a missing file, and remove an obsolete

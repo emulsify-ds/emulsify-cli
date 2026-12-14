@@ -33,6 +33,13 @@ export type InstallFileChange = {
   action: 'replace' | 'keep' | 'restore' | 'skip' | 'delete';
   path: string;
   source?: string;
+  migration?: { from: string; collision?: true };
+};
+
+type ColorwayMigrationAsset = {
+  destinationPath: string;
+  legacyDestinationPath?: string;
+  owner: string;
 };
 
 export type ProjectWrite = {
@@ -60,6 +67,7 @@ type InstallOptions = {
   discardChanges?: boolean;
   confirmDiscard?: (files: InstallFileChange[]) => Promise<boolean>;
   projectWrites?: ProjectWrite[];
+  colorwayMigration?: ColorwayMigrationAsset[];
 };
 
 type InstallResult = {
@@ -195,6 +203,11 @@ function isLockPath(path: string, projectRoot: string): boolean {
   }
 }
 
+function canonicalOwner(owner: string): string {
+  if (owner === 'theme-shared') return 'colorway-shared';
+  return owner.replace(/^theme:/, 'colorway:');
+}
+
 /** A malformed lock must never grant permission to remove project content. */
 export async function readInstallLock(
   projectRoot: string,
@@ -229,7 +242,17 @@ export async function readInstallLock(
         throw new Error(`invalid file record for "${key}"`);
       }
     }
-    return value as InstallLock;
+    const lock = value as InstallLock;
+    return {
+      ...lock,
+      installedOwners: lock.installedOwners.map(canonicalOwner),
+      files: Object.fromEntries(
+        Object.entries(lock.files).map(([key, entry]) => [
+          key,
+          { ...entry, owners: entry.owners.map(canonicalOwner) },
+        ]),
+      ),
+    };
   } catch (error) {
     throw new CliError(
       `Invalid install lock at "${path}": ${(error as Error).message}`,
@@ -389,10 +412,99 @@ async function stageFiles(
   return incoming;
 }
 
+type ColorwayMove = { path: string; legacy: string; owner?: string };
+
+async function findColorwayMoves(
+  root: string,
+  assets: ColorwayMigrationAsset[],
+  existing: ReadonlyMap<string, InstallLock['files'][string]>,
+): Promise<ColorwayMove[]> {
+  const key = (path: string) =>
+    pathKey(root, safeResolveWithin(root, path, 'Colorway migration path'));
+  const declared = new Set(
+    assets.map(({ destinationPath }) => key(destinationPath)),
+  );
+  const managed = new Map<string, ColorwayMove>();
+  const legacyPaths = new Set<string>();
+  const layouts = new Map<
+    string,
+    { from: string; to: string; suffix: string }
+  >();
+
+  for (const { destinationPath, legacyDestinationPath, owner } of assets) {
+    if (!legacyDestinationPath) continue;
+    const path = key(destinationPath);
+    const legacy = key(legacyDestinationPath);
+    if (
+      !isLockPath(path, root) ||
+      !isLockPath(legacy, root) ||
+      path.toLowerCase() === legacy.toLowerCase() ||
+      declared.has(legacy) ||
+      legacyPaths.has(legacy) ||
+      managed.has(path)
+    ) {
+      throw new CliError(
+        `Conflicting colorway migration paths "${legacy}" and "${path}".`,
+      );
+    }
+    managed.set(path, { path, legacy, owner });
+    legacyPaths.add(legacy);
+
+    // Only named, same-suffix sibling files identify custom colorway mappings.
+    if (!owner.startsWith('colorway:')) continue;
+    const name = owner.slice('colorway:'.length);
+    const filename = basename(path);
+    if (!filename.startsWith(`${name}.`) || basename(legacy) !== filename)
+      continue;
+    const from = dirname(legacy);
+    const to = dirname(path);
+    if (from === to) continue;
+    const suffix = filename.slice(name.length);
+    layouts.set(JSON.stringify([from, to, suffix]), { from, to, suffix });
+  }
+
+  const custom = new Map<string, ColorwayMove>();
+  const customSources = new Map<string, string>();
+  for (const { from, to, suffix } of layouts.values()) {
+    const folder = resolve(root, from);
+    await checkParents(root, join(folder, 'colorway-file'));
+    if (!(await lstatIfPresent(folder))?.isDirectory()) continue;
+    for (const file of await fs.readdir(folder, { withFileTypes: true })) {
+      if (
+        !file.isFile() ||
+        file.name.startsWith('.') ||
+        !file.name.endsWith(suffix)
+      )
+        continue;
+      const legacy = key(join(from, file.name));
+      if (
+        legacyPaths.has(legacy) ||
+        declared.has(legacy) ||
+        existing.has(legacy)
+      )
+        continue;
+      const path = key(join(to, file.name));
+      if (declared.has(path) || legacyPaths.has(path)) continue;
+      if (
+        (custom.has(path) && custom.get(path)?.legacy !== legacy) ||
+        (customSources.has(legacy) && customSources.get(legacy) !== path)
+      ) {
+        throw new CliError(
+          `Conflicting custom colorway migration paths "${legacy}" and "${path}".`,
+        );
+      }
+      custom.set(path, { path, legacy });
+      customSources.set(legacy, path);
+    }
+  }
+  return [...managed.values(), ...custom.values()];
+}
+
 async function planMerge(
   options: InstallOptions,
   incoming: Map<string, StagedFile>,
   previous: InstallLock | undefined,
+  staging: string,
 ) {
   const { projectRoot, repository, checkout } = options;
   const sameSystem =
@@ -445,6 +557,7 @@ async function planMerge(
     input?: StagedFile;
   })[] = [];
   const mutations: Mutation[] = [];
+  const migrationDeletes: Mutation[] = [];
   let rewritten = 0;
   const rewriteFiles: string[] = [];
 
@@ -452,6 +565,112 @@ async function planMerge(
     if (!input.rewritten) return;
     rewritten += input.rewritten;
     rewriteFiles.push(path);
+  }
+
+  if (sameSystem && options.colorwayMigration?.length) {
+    const moves = await findColorwayMoves(
+      projectRoot,
+      options.colorwayMigration,
+      existing,
+    );
+    for (const { path, legacy, owner } of moves) {
+      const input = incoming.get(path);
+      if (owner && !input?.owners.has(owner)) continue;
+      const entry = existing.get(legacy);
+      const legacyTarget = resolve(projectRoot, legacy);
+      const target = resolve(projectRoot, path);
+      const before = await snapshot(projectRoot, legacyTarget);
+      const destination = await snapshot(projectRoot, target);
+      const owned =
+        entry &&
+        owner &&
+        entry.owners.includes(owner) &&
+        entry.owners.every((fileOwner) => input?.owners.has(fileOwner));
+      const hasConflictingDestination =
+        destination &&
+        (before ||
+          (owned &&
+            !existing.has(path) &&
+            (destination.kind !== 'file' ||
+              destination.signature !== input?.sha256)));
+
+      // A collision must not be resolved by --discard-changes. Until the user
+      // resolves it, leave both paths and their independent lock records alone.
+      if (
+        hasConflictingDestination ||
+        (before &&
+          (existing.has(path) ||
+            before.kind !== 'file' ||
+            (entry && !owned) ||
+            (!owner && input) ||
+            incoming.has(legacy)))
+      ) {
+        candidates.delete(legacy);
+        candidates.delete(path);
+        files.push({
+          action: 'keep',
+          path,
+          source: input?.source,
+          migration: { from: legacy, collision: true },
+        });
+        continue;
+      }
+
+      if (!before) {
+        if (owned && !destination && !existing.has(path)) {
+          existing.set(path, entry);
+          next.delete(legacy);
+          candidates.delete(legacy);
+        }
+        continue;
+      }
+
+      next.delete(legacy);
+      candidates.delete(legacy);
+      migrationDeletes.push({ path: legacyTarget, before });
+      const migration = { from: legacy };
+      const unchanged =
+        input && before.signature === (entry?.sha256 ?? input.sha256);
+      if (unchanged) {
+        mutations.push({
+          path: target,
+          before: undefined,
+          staged: input.staged,
+        });
+        next.set(path, {
+          sha256: input.sha256,
+          owners: [...input.owners],
+          source: input.sourceKey,
+        });
+        recordRewrites(path, input);
+        files.push({ action: 'replace', path, migration });
+      } else {
+        const staged = join(staging, `colorway-${migrationDeletes.length}`);
+        await fs.copyFile(legacyTarget, staged);
+        await fs.chmod(staged, before.mode);
+        if (!sameSnapshot(before, await snapshot(staging, staged))) {
+          throw new CliError(
+            `"${legacy}" changed while preparing the install. Retry the command.`,
+          );
+        }
+        mutations.push({ path: target, before: undefined, staged });
+        if (owned && input) {
+          next.set(path, {
+            ...entry,
+            owners: [...input.owners],
+            source: input.sourceKey,
+          });
+        }
+        files.push({
+          action: input ? 'keep' : 'replace',
+          path,
+          source: input?.source,
+          migration,
+        });
+      }
+      candidates.delete(path);
+      files.push({ action: 'delete', path: legacy });
+    }
   }
 
   for (const path of [...candidates].sort()) {
@@ -585,7 +804,7 @@ async function planMerge(
     files,
     rewritten,
     rewriteFiles,
-    mutations,
+    mutations: [...mutations, ...migrationDeletes],
     lock: {
       repository,
       checkout,
@@ -814,6 +1033,7 @@ export async function runInstallTransaction(
       { ...options, projectRoot: root },
       incoming,
       previous,
+      staging,
     );
     const { files, rewritten, rewriteFiles } = plan;
     if (plan.cancelled)

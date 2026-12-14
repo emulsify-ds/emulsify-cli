@@ -69,8 +69,11 @@
               "skins": {
                 "$ref": "variant.json#/definitions/skins"
               },
+              "colorways": {
+                "$ref": "variant.json#/definitions/colorways"
+              },
               "themes": {
-                "$ref": "variant.json#/definitions/themes"
+                "$ref": "variant.json#/definitions/colorways"
               }
             },
             "required": ["platform", "structureImplementations", "components"]

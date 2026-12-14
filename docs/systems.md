@@ -49,8 +49,8 @@ The built-in path starts with these decisions.
 3. **Installation scope.** Choose `Essentials only` to install components marked
    `required: true` and their component dependencies, or `Everything` to install
    every component. Both choices show a component count.
-4. **Skin and themes.** If the variant declares them, choose a skin and the
-   themes to install. The choices show each item's label and description.
+4. **Skin and colorways.** If the variant declares them, choose a skin and the
+   colorways to install. The choices show each item's label and description.
 5. **Review.** Check the system, checkout, repository source, component set,
    scope, and any design choices. The review lists the install destinations
    and each npm package's range, requesting components, and package manager.
@@ -101,9 +101,9 @@ For a built-in system, the command:
 5. Reads and validates `system.emulsify.json` from the cached system.
 6. Selects the reviewed component set in guided mode, or resolves the best compatible variant for `project.platform` in direct mode. `--variant` selects an exact expression in direct mode.
 7. Selects essential components and their declared dependencies, or all
-   components, and resolves the skin and theme choices.
+   components, and resolves the skin and colorway choices.
 8. Confirms the final review in guided mode or asks for consent before adding npm packages in direct mode.
-9. Stages the selected components, general assets, skins, themes, and config.
+9. Stages the selected components, general assets, skins, colorways, and config.
 10. Installs the staged files with the lock file and the new `system` and
     `variant` entries in `project.emulsify.json`.
 11. Handles the selected components' [npm packages](./components.md#npm-packages)
@@ -132,25 +132,26 @@ Use `--all` to install every component in the selected variant during system ins
 emulsify system install compound --all
 ```
 
-### Choose Skins And Themes
+### Choose Skins And Colorways
 
-For a variant that declares [skins and themes](#declare-skins-and-themes),
+For a variant that declares [skins and colorways](#declare-skins-and-colorways),
 `--skin <name>` installs the selected skin, its ancestors, and their assets.
 The manifest's default skin is selected when you omit the flag.
-`--skin none` skips all skin packages. `--themes <name,name…>` installs the
-selected themes and their shared files. `--themes all` is the default, and
-`--themes none` skips both the named and shared theme files.
+`--skin none` skips all skin packages. `--colorways <name,name…>` installs the
+selected colorways and their shared files. `--colorways all` is the default, and
+`--colorways none` skips both the named and shared colorway files. `--themes`
+is a migration alias. Pass just one of the two flags.
 
 ```bash
-emulsify system install --repository /absolute/path/to/example-system --checkout v1.0.0 --skin air --themes light,dark --yes
-emulsify system install --repository /absolute/path/to/example-system --checkout v1.0.0 --skin none --themes none --yes
+emulsify system install --repository /absolute/path/to/example-system --checkout v1.0.0 --skin air --colorways light,dark --yes
+emulsify system install --repository /absolute/path/to/example-system --checkout v1.0.0 --skin none --colorways none --yes
 ```
 
 Each flag requires its corresponding declaration on the selected variant.
-After installing the system, use [the skin and theme commands](./cli-reference.md#skin-list)
+After installing the system, use [the skin and colorway commands](./cli-reference.md#skin-list)
 to manage the choices from the project. The CLI prints the system's rebuild
-instruction after a theme change. Run it from your project when you want to
-rebuild the resulting theme assets.
+instruction after a colorway change. Run it from your project to rebuild the
+resulting colorway assets.
 
 ## Install A Custom System
 
@@ -259,8 +260,19 @@ in the incoming checkout, and removes unmodified files that are no longer
 part of the installation. It preserves files you added and files you edited,
 and reports each preserved conflict with the cached system path when there
 is an incoming file to compare. Components still offered by the variant stay
-installed when reinstalling only essentials. The new skin and theme selection
+installed when reinstalling only essentials. The new skin and colorway selection
 determines which previously installed design files are eligible for removal.
+
+For a reinstall of the same system, a colorway file's `legacyDestinationPath`
+can move it to its new `destinationPath`. Unchanged files receive the incoming
+copy. Edited files move with their bytes and their last installed hash, and
+missing selected files are restored from the new checkout. Project-created
+regular mapping files move without gaining lock entries when a named mapping
+with the same filename suffix identifies the two directories. Unselected
+system files follow the normal reinstall rules. Edited copies of those files
+stay at their legacy paths. Path migrations preserve edited bytes and leave
+collisions untouched even with `--discard-changes`. Resolve reported
+collisions before retrying.
 
 Use `--discard-changes` to replace or delete conflicting files on purpose.
 The CLI lists those files for confirmation. Use `--yes` with it to accept all
@@ -511,7 +523,8 @@ Each variant used by the CLI must include:
 | `directories`              | No       | General directories copied during system install.             |
 | `files`                    | No       | General files copied during system install.                   |
 | `skins`                    | No       | Optional skin packages, inheritance, and the default skin.    |
-| `themes`                   | No       | Optional themes, shared files, and a rebuild instruction.     |
+| `colorways`                | No       | Optional colorways, shared files, and a rebuild instruction. |
+| `themes`                   | No       | Legacy alias for `colorways`. Use just one per variant.      |
 
 Each item in a variant's `components` array supports these fields.
 
@@ -546,9 +559,9 @@ unknown component properties on every command that loads a system, including
 Do not publish a system using `npmDependencies` until the forward-compatible
 2.4.x patch has been released and your users have had time to upgrade.
 
-### Declare Skins And Themes
+### Declare Skins And Colorways
 
-Add `skins` and `themes` to the variants that support those choices.
+Add `skins` and `colorways` to the variants that support those choices.
 In `skins`, `default` names an entry in `items`. Each skin has a name,
 label, description, source `path`, project `destinationPath`, and an
 `assets` object. Use `assets: {}` when the package needs no extra files.
@@ -556,10 +569,11 @@ Optional `assets.directories` and `assets.files` lists each use `path`
 and `destinationPath`. An optional `extends` names a parent skin from the
 same variant. Inheritance cannot form a cycle.
 
-In `themes`, `files` lists the shared files and `items` lists the named
-themes. Each theme has a name, label, description, and a `files` list.
+In `colorways`, `files` lists the shared files and `items` lists the named
+colorways. Each item has a name, label, description, and a `files` list.
 The `rebuild` field is the instruction printed after changing installed
-themes. The CLI leaves that step to the project.
+colorways. The CLI leaves that step to the project. Each shared or named file
+can specify its prior project-relative path in `legacyDestinationPath`.
 
 For example, a variant can contain these declarations alongside its
 `platform`, `structureImplementations`, and `components`.
@@ -590,29 +604,41 @@ For example, a variant can contain these declarations alongside its
       }
     ]
   },
-  "themes": {
-    "files": [{ "path": "src/themes/palette.json", "destinationPath": "src/themes/palette.json" }],
+  "colorways": {
+    "files": [{
+      "path": "src/colorways/palette.tokens.json",
+      "destinationPath": "src/colorways/palette.tokens.json",
+      "legacyDestinationPath": "src/themes/palette.tokens.json"
+    }],
     "items": [
       {
         "name": "light",
         "label": "Light",
         "description": "A light palette.",
-        "files": [{ "path": "src/themes/light.json", "destinationPath": "src/themes/light.json" }]
+        "files": [{
+          "path": "src/colorways/light.tokens.json",
+          "destinationPath": "src/colorways/light.tokens.json",
+          "legacyDestinationPath": "src/themes/light.tokens.json"
+        }]
       },
       {
         "name": "dark",
         "label": "Dark",
         "description": "A dark palette.",
-        "files": [{ "path": "src/themes/dark.json", "destinationPath": "src/themes/dark.json" }]
+        "files": [{
+          "path": "src/colorways/dark.tokens.json",
+          "destinationPath": "src/colorways/dark.tokens.json",
+          "legacyDestinationPath": "src/themes/dark.tokens.json"
+        }]
       }
     ],
-    "rebuild": "Run npm run tokens:build to rebuild the theme assets."
+    "rebuild": "Run npm run tokens:build to rebuild the colorway assets."
   }
 }
 ```
 
 Names are unique within each list and contain no whitespace or commas. The
-CLI reserves `none` for skin and theme selections, and `all` for themes.
+CLI reserves `none` for skin and colorway selections, and `all` for colorways.
 Use forward slashes in paths. Source paths stay inside the system repository
 and destination paths stay inside the project. Declare optional packages and
 assets here so the selection controls can skip them.

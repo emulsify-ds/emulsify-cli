@@ -219,8 +219,8 @@ const sections: HelpSection[] = [
       },
       {
         kind: 'option',
-        label: '--themes <selection>',
-        description: 'Choose all, none, or comma-separated themes',
+        label: '--colorways <selection>',
+        description: 'Choose all, none, or comma-separated names',
       },
       {
         kind: 'command',
@@ -264,8 +264,8 @@ const sections: HelpSection[] = [
       },
       {
         kind: 'command',
-        label: 'theme list | add | remove',
-        description: 'Manage the installed system’s themes',
+        label: 'colorway list | add | remove',
+        description: 'Manage the installed system’s colorways',
       },
     ],
   },

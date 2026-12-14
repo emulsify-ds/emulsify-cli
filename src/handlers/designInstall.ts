@@ -13,7 +13,11 @@ import {
   planCachedInstall,
 } from '../util/project/planCachedInstall.js';
 import { logComponentIdRewrites } from '../util/project/rewriteComponentIds.js';
-import type { DesignAsset } from '../util/system/variantDesign.js';
+import {
+  getColorwayAssets,
+  getVariantColorways,
+  type DesignAsset,
+} from '../util/system/variantDesign.js';
 import { withEmulsifySystem } from './hofs/withEmulsifySystem.js';
 import { confirmDiscardFiles, logInstallReport } from './installReport.js';
 
@@ -99,6 +103,7 @@ export async function installDesignAssets(
   { discardChanges, yes }: DesignInstallOptions,
 ): Promise<boolean> {
   const { repositoryRoot } = context.transaction;
+  const colorways = getVariantColorways(context.variantConf);
   const report = await runInstallTransaction({
     ...context.transaction,
     items: planCachedInstall(
@@ -109,6 +114,9 @@ export async function installDesignAssets(
       assets,
     ),
     installOwners,
+    ...(installOwners.includes('colorway-shared') && colorways
+      ? { colorwayMigration: getColorwayAssets(colorways, colorways.items) }
+      : {}),
     discardChanges,
     confirmDiscard: (files) => confirmDiscardFiles(files, yes),
     projectWrites: guardDesignConfig(context),

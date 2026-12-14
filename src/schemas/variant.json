@@ -167,6 +167,21 @@
       "type": "array",
       "items": { "$ref": "#/definitions/designAsset" }
     },
+    "colorwayFiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": { "$ref": "#/definitions/designPath" },
+          "destinationPath": { "$ref": "#/definitions/designPath" },
+          "legacyDestinationPath": {
+            "$ref": "#/definitions/designPath",
+            "description": "Previous project-relative destination of this file."
+          }
+        },
+        "required": ["path", "destinationPath"]
+      }
+    },
     "skins": {
       "type": "object",
       "description": "Installable skins and the default skin for this variant.",
@@ -204,11 +219,11 @@
       },
       "required": ["default", "items"]
     },
-    "themes": {
+    "colorways": {
       "type": "object",
-      "description": "Installable themes, shared theme files, and a rebuild reminder.",
+      "description": "Installable colorways, shared colorway files, and a rebuild reminder.",
       "properties": {
-        "files": { "$ref": "#/definitions/designAssets" },
+        "files": { "$ref": "#/definitions/colorwayFiles" },
         "items": {
           "type": "array",
           "items": {
@@ -217,7 +232,7 @@
               "name": { "$ref": "#/definitions/designName" },
               "label": { "type": "string", "minLength": 1 },
               "description": { "type": "string" },
-              "files": { "$ref": "#/definitions/designAssets" }
+              "files": { "$ref": "#/definitions/colorwayFiles" }
             },
             "required": ["name", "label", "description", "files"]
           }
@@ -225,7 +240,7 @@
         "rebuild": {
           "type": "string",
           "pattern": "^[^\\r\\n]+$",
-          "description": "A line to print after changing installed themes."
+          "description": "A line to print after changing installed colorways."
         }
       },
       "required": ["files", "items", "rebuild"]
@@ -250,8 +265,11 @@
     "skins": {
       "$ref": "#/definitions/skins"
     },
+    "colorways": {
+      "$ref": "#/definitions/colorways"
+    },
     "themes": {
-      "$ref": "#/definitions/themes"
+      "$ref": "#/definitions/colorways"
     }
   },
   "required": [

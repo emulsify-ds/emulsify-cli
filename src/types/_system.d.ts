@@ -96,6 +96,21 @@ export type Files = {
   [k: string]: unknown;
 }[];
 export type DesignAssets = DesignAsset[];
+export type ColorwayFiles = {
+  /**
+   * Relative path within the system repository or project root.
+   */
+  path: string;
+  /**
+   * Relative path within the system repository or project root.
+   */
+  destinationPath: string;
+  /**
+   * Relative path within the system repository or project root.
+   */
+  legacyDestinationPath?: string;
+  [k: string]: unknown;
+}[];
 
 export interface EmulsifySystem {
   /**
@@ -155,7 +170,8 @@ export interface EmulsifySystem {
     directories?: Directories;
     files?: Files;
     skins?: Skins;
-    themes?: Themes;
+    colorways?: Colorways;
+    themes?: Colorways;
     [k: string]: unknown;
   }[];
   [k: string]: unknown;
@@ -208,10 +224,10 @@ export interface DesignAsset {
   [k: string]: unknown;
 }
 /**
- * Installable themes, shared theme files, and a rebuild reminder.
+ * Installable colorways, shared colorway files, and a rebuild reminder.
  */
-export interface Themes {
-  files: DesignAssets;
+export interface Colorways {
+  files: ColorwayFiles;
   items: {
     /**
      * A name that can be passed as one selection in the CLI.
@@ -219,11 +235,11 @@ export interface Themes {
     name: string;
     label: string;
     description: string;
-    files: DesignAssets;
+    files: ColorwayFiles;
     [k: string]: unknown;
   }[];
   /**
-   * A line to print after changing installed themes.
+   * A line to print after changing installed colorways.
    */
   rebuild: string;
   [k: string]: unknown;

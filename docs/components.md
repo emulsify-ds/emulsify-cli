@@ -92,6 +92,10 @@ conflicting files. The CLI shows the affected paths and asks for confirmation.
 emulsify component install card --discard-changes
 ```
 
+For changes to system-managed color files, see
+[colorway commands](./cli-reference.md#colorway-list) and
+[system installation options](./cli-reference.md#system-install).
+
 ## Non-Interactive Installation
 
 Prompts only run when standard input is a TTY. In CI, scripts, and commands with

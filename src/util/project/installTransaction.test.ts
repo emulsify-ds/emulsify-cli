@@ -319,6 +319,47 @@ it('rolls back installed files, config, and package.json when replacing the lock
   );
 });
 
+it('rolls back managed and project-owned colorway moves if writing the lock fails', async () => {
+  const legacy = 'src/themes/dawn.tokens.json';
+  const destination = 'src/colorways/dawn.tokens.json';
+  const custom = 'src/themes/custom.tokens.json';
+  await write(repositoryRoot, legacy, 'old mapping');
+  await install({ items: [item(legacy, legacy, 'theme:dawn')] });
+  const originalLock = await read(lockName);
+  await write(projectRoot, legacy, 'edited mapping');
+  await write(projectRoot, custom, 'custom mapping');
+  await write(repositoryRoot, destination, 'new mapping');
+  rename.mockImplementation(async (from, to) => {
+    if (String(to).endsWith(lockName)) {
+      expect(await read(destination)).toBe('edited mapping');
+      expect(await read('src/colorways/custom.tokens.json')).toBe(
+        'custom mapping',
+      );
+      throw new Error('Injected lock replace failure');
+    }
+    return realFs.rename(from, to);
+  });
+
+  await expect(
+    install({
+      checkout: 'v2.0.0',
+      items: [item(destination, destination, 'colorway:dawn')],
+      colorwayMigration: [
+        {
+          destinationPath: destination,
+          legacyDestinationPath: legacy,
+          owner: 'colorway:dawn',
+        },
+      ],
+    }),
+  ).rejects.toThrow('Injected lock replace failure');
+
+  expect(await read(legacy)).toBe('edited mapping');
+  expect(await read(custom)).toBe('custom mapping');
+  expect(await fs.readdir(join(projectRoot, 'src'))).toEqual(['themes']);
+  expect(await read(lockName)).toBe(originalLock);
+});
+
 it('cancels an install without changing anything if prepared project metadata or the lock is stale', async () => {
   await write(repositoryRoot, 'cta/content.txt', 'incoming');
   await write(projectRoot, 'package.json', '{"name":"new"}');
