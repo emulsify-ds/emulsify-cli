@@ -60,26 +60,41 @@ function validateDesignPath(
   asset: DesignPath,
   location: string,
 ): ErrorObject[] {
-  return (['path', 'destinationPath'] as const).flatMap((key) => {
-    const value = asset[key];
-    const normalized = posix.normalize(value).replace(/\/$/, '');
-    if (
-      !/[:\\\x00-\x1f]/u.test(value) &&
-      !posix.isAbsolute(value) &&
-      normalized !== '.' &&
-      normalized !== '..' &&
-      !normalized.startsWith('../')
-    ) {
-      return [];
-    }
-    const root = key === 'path' ? 'system repository' : 'project root';
-    return [
-      designError(
-        `${location}/${key}`,
-        `must be a relative path inside the ${root}: ${JSON.stringify(value)}`,
-      ),
-    ];
-  });
+  return [
+    ...validateRelativePath(
+      asset.path,
+      `${location}/path`,
+      'system repository',
+    ),
+    ...validateRelativePath(
+      asset.destinationPath,
+      `${location}/destinationPath`,
+      'project root',
+    ),
+  ];
+}
+
+function validateRelativePath(
+  value: string,
+  location: string,
+  root: string,
+): ErrorObject[] {
+  const normalized = posix.normalize(value).replace(/\/$/, '');
+  if (
+    !/[:\\\x00-\x1f]/u.test(value) &&
+    !posix.isAbsolute(value) &&
+    normalized !== '.' &&
+    normalized !== '..' &&
+    !normalized.startsWith('../')
+  ) {
+    return [];
+  }
+  return [
+    designError(
+      location,
+      `must be a relative path inside the ${root}: ${JSON.stringify(value)}`,
+    ),
+  ];
 }
 
 function validateDesignPaths(
@@ -115,8 +130,75 @@ function validateDesignNames(
   });
 }
 
+function validateColorways(
+  colorways: NonNullable<EmulsifyVariant['colorways']>,
+  location: string,
+): ErrorObject[] {
+  const declarations = [
+    ...colorways.files.map((file, index) => ({
+      file,
+      path: `${location}/files/${index}`,
+    })),
+    ...colorways.items.flatMap(({ files }, index) =>
+      files.map((file, fileIndex) => ({
+        file,
+        path: `${location}/items/${index}/files/${fileIndex}`,
+      })),
+    ),
+  ];
+  const normalized = (path: string) =>
+    posix.normalize(path).replace(/\/$/, '').toLowerCase();
+  const destinations = declarations.map(({ file }) =>
+    normalized(file.destinationPath),
+  );
+  const migrationSources = new Set<string>();
+  const migrationTargets = new Set<string>();
+  const errors = validateDesignNames(
+    colorways.items,
+    ['all', 'none'],
+    `${location}/items`,
+  );
+  for (const { file, path } of declarations) {
+    errors.push(...validateDesignPath(file, path));
+    if (file.legacyDestinationPath === undefined) continue;
+    const legacyLocation = `${path}/legacyDestinationPath`;
+    const pathErrors = validateRelativePath(
+      file.legacyDestinationPath,
+      legacyLocation,
+      'project root',
+    );
+    if (pathErrors.length) {
+      errors.push(...pathErrors);
+      continue;
+    }
+
+    const legacy = normalized(file.legacyDestinationPath);
+    const destination = normalized(file.destinationPath);
+    if (
+      destinations.some(
+        (path) =>
+          path === legacy ||
+          path.startsWith(`${legacy}/`) ||
+          legacy.startsWith(`${path}/`),
+      ) ||
+      migrationSources.has(legacy) ||
+      migrationTargets.has(destination)
+    ) {
+      errors.push(
+        designError(
+          legacyLocation,
+          `conflicting colorway migration paths ${JSON.stringify(file.legacyDestinationPath)} and ${JSON.stringify(file.destinationPath)}`,
+        ),
+      );
+    }
+    migrationSources.add(legacy);
+    migrationTargets.add(destination);
+  }
+  return errors;
+}
+
 function validateVariantDesign(
-  { skins, themes }: EmulsifyVariant,
+  { skins, themes, colorways }: EmulsifyVariant,
   location: string,
 ): ErrorObject[] {
   const errors: ErrorObject[] = [];
@@ -160,17 +242,22 @@ function validateVariantDesign(
       }
     }
   }
-  if (themes) {
-    const themeLocation = `${location}/themes/items`;
+  if (colorways && themes) {
     errors.push(
-      ...validateDesignNames(themes.items, ['all', 'none'], themeLocation),
-      ...validateDesignPaths(themes.files, `${location}/themes/files`),
+      designError(
+        `${location}/colorways`,
+        'cannot declare both colorways and legacy themes. Use colorways.',
+      ),
     );
-    for (const [index, theme] of themes.items.entries()) {
-      errors.push(
-        ...validateDesignPaths(theme.files, `${themeLocation}/${index}/files`),
-      );
-    }
+  }
+  const colors = colorways ?? themes;
+  if (colors) {
+    errors.push(
+      ...validateColorways(
+        colors,
+        `${location}/${colorways ? 'colorways' : 'themes'}`,
+      ),
+    );
   }
   return errors;
 }

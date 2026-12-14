@@ -1189,7 +1189,16 @@ describe('systemInstall', () => {
     expectComponents('button', 'card');
   });
 
-  it('offers labelled skin and theme choices and reviews the actual selection', async () => {
+  it('rejects simultaneous canonical and legacy colorway flags', async () => {
+    await expect(
+      systemInstall('compound', { colorways: 'none', themes: 'all' }),
+    ).rejects.toThrow(
+      '--colorways and its legacy alias --themes cannot be used together',
+    );
+    expect(installMock).not.toHaveBeenCalled();
+  });
+
+  it('offers labelled skin and colorway choices and reviews the actual selection', async () => {
     const designedVariant: EmulsifyVariant = {
       ...variant,
       skins: {
@@ -1214,11 +1223,11 @@ describe('systemInstall', () => {
           },
         ],
       },
-      themes: {
+      colorways: {
         files: [
           {
-            path: 'themes/palette.json',
-            destinationPath: 'themes/palette.json',
+            path: 'colorways/palette.json',
+            destinationPath: 'colorways/palette.json',
           },
         ],
         items: [
@@ -1227,7 +1236,10 @@ describe('systemInstall', () => {
             label: 'Dawn',
             description: 'Light palette',
             files: [
-              { path: 'themes/dawn.json', destinationPath: 'themes/dawn.json' },
+              {
+                path: 'colorways/dawn.json',
+                destinationPath: 'colorways/dawn.json',
+              },
             ],
           },
           {
@@ -1236,13 +1248,13 @@ describe('systemInstall', () => {
             description: 'Dark palette',
             files: [
               {
-                path: 'themes/night.json',
-                destinationPath: 'themes/night.json',
+                path: 'colorways/night.json',
+                destinationPath: 'colorways/night.json',
               },
             ],
           },
         ],
-        rebuild: 'Rebuild the theme output.',
+        rebuild: 'Rebuild the colorway output.',
       },
     };
     getJsonFromCachedFileMock.mockResolvedValueOnce({
@@ -1270,7 +1282,7 @@ describe('systemInstall', () => {
       initialValue: 'classic',
     });
     expect(multiselect).toHaveBeenCalledWith({
-      message: 'Which themes?',
+      message: 'Which colorways?',
       options: [
         { value: 'dawn', label: 'Dawn', hint: 'Light palette' },
         { value: 'night', label: 'Night', hint: 'Dark palette' },
@@ -1280,12 +1292,15 @@ describe('systemInstall', () => {
     });
     expect(noteMock).toHaveBeenCalledWith(
       expect.stringMatching(
-        /Skin +Air \(extends Classic\)[\s\S]*Themes +Night/u,
+        /Skin +Air \(extends Classic\)[\s\S]*Colorways +Night/u,
       ),
       'Review',
     );
     expect(logMock).toHaveBeenCalledWith('info', wizardStep(6, 6));
-    expect(logMock).toHaveBeenCalledWith('info', 'Rebuild the theme output.');
+    expect(logMock).toHaveBeenCalledWith(
+      'info',
+      'Rebuild the colorway output.',
+    );
     expect(plannedConfig().system.skin).toBe('air');
     expect(
       installMock.mock.calls[0][0].items.map(({ owner }) => owner),
@@ -1293,8 +1308,8 @@ describe('systemInstall', () => {
       'component:button',
       'skin:classic',
       'skin:air',
-      'theme-shared',
-      'theme:night',
+      'colorway-shared',
+      'colorway:night',
     ]);
   });
 

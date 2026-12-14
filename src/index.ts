@@ -11,7 +11,11 @@ import componentInstall from './handlers/componentInstall.js';
 import componentCreate from './handlers/componentCreate.js';
 import componentEjectTemplates from './handlers/componentEjectTemplates.js';
 import { skinAdd, skinList, skinRemove, skinUse } from './handlers/skin.js';
-import { themeAdd, themeList, themeRemove } from './handlers/theme.js';
+import {
+  colorwayAdd,
+  colorwayList,
+  colorwayRemove,
+} from './handlers/colorway.js';
 import audit from './handlers/audit.js';
 import cacheClear from './handlers/cacheClear.js';
 import CliError from './lib/CliError.js';
@@ -187,8 +191,12 @@ system
     'Install the selected skin and its ancestors. Defaults to the system skin.',
   )
   .option(
+    '--colorways <all|none|names>',
+    'Install all, none, or a comma-separated list of colorways. Defaults to all.',
+  )
+  .option(
     '--themes <all|none|names>',
-    'Install all, none, or a comma-separated list of themes. Defaults to all.',
+    'Legacy alias for --colorways. Use only one of these flags.',
   )
   .action(withSession('emulsify system install', systemInstall));
 system
@@ -324,27 +332,30 @@ skin
   .description('Remove an inactive, unmodified skin')
   .action(withSession('emulsify skin remove', skinRemove));
 
-const theme = program
-  .command('theme')
-  .description('Manage themes for the installed system');
-theme
+const colorway = program
+  .command('colorway')
+  .alias('theme')
+  .description('Manage colorways for the installed system');
+colorway
   .command('list')
-  .description('List installed and available themes')
-  .action(withSession('emulsify theme list', themeList));
-theme
+  .description('List installed, available, and project-managed colorways')
+  .action(withSession('emulsify colorway list', colorwayList));
+colorway
   .command('add <name...>')
-  .description('Install one or more themes')
+  .description(
+    'Install one or more colorways and print the rebuild instruction',
+  )
   .option(
     '--discard-changes',
     'Replace or delete changed project files after confirmation.',
   )
   .option('-y, --yes', 'Confirm discarding the listed project changes.')
-  .action(withSession('emulsify theme add', themeAdd));
-theme
+  .action(withSession('emulsify colorway add', colorwayAdd));
+colorway
   .command('remove [name...]')
-  .description('Remove one or more unmodified themes')
-  .option('--all', 'Remove all installed system themes.')
-  .action(withSession('emulsify theme remove', themeRemove));
+  .description('Remove unmodified colorways and print the rebuild instruction')
+  .option('--all', 'Remove all installed system colorways.')
+  .action(withSession('emulsify colorway remove', colorwayRemove));
 
 // Cache sub-commands.
 const cache = program

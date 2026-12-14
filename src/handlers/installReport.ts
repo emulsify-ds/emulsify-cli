@@ -28,8 +28,16 @@ export function logInstallReport(
   { dryRun = false }: { dryRun?: boolean } = {},
 ): void {
   const counts = { replace: 0, keep: 0, restore: 0, skip: 0, delete: 0 };
-  for (const { action, path, source } of files) {
+  for (const { action, path, source, migration } of files) {
     counts[action]++;
+    if (migration) {
+      log(
+        'info',
+        migration.collision
+          ? `Colorway migration collision from "${migration.from}" to "${path}". Resolve the paths and retry.`
+          : `Migrated colorway file "${migration.from}" to "${path}".`,
+      );
+    }
     if (dryRun || action === 'keep') {
       const comparison =
         action === 'keep'

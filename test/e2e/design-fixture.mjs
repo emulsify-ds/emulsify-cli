@@ -110,6 +110,7 @@ before(() => {
     themes: {
       files: [
         file('roles/palette.tokens.json', 'design/themes/palette.tokens.json'),
+        file('roles/themes.json', 'design/themes/themes.json'),
       ],
       items: [theme('dawn'), theme('dusk')],
       rebuild,
@@ -144,6 +145,11 @@ before(() => {
   put(source, 'base/config.scss', '$layers: true !default;\n');
   put(source, 'assets/shared/sample.txt', 'shared font\n');
   put(source, 'roles/palette.tokens.json', 'palette\n');
+  put(
+    source,
+    'roles/themes.json',
+    '{"themes":["dawn","dusk"],"defaultTheme":"dawn"}\n',
+  );
   put(source, 'roles/dawn.tokens.json', 'dawn\n');
   put(source, 'roles/dusk.tokens.json', 'dusk\n');
 
@@ -159,6 +165,47 @@ before(() => {
     'commit',
     '-m',
     'test: add design fixture',
+  );
+
+  git('checkout', '-b', 'colorways');
+  const system = JSON.parse(read(source, 'system.emulsify.json'));
+  const { themes, ...canonicalVariant } = system.variants[0];
+  function migrate({ path, destinationPath }) {
+    const next = destinationPath
+      .replace('design/themes/', 'design/colorways/')
+      .replace('/themes.json', '/colorways.json');
+    const contents = path.endsWith('/themes.json')
+      ? '{"colorways":["dawn","dusk"],"defaultColorway":"dawn"}\n'
+      : read(source, path);
+    put(source, next, contents);
+    rmSync(join(source, path));
+    return {
+      path: next,
+      destinationPath: next,
+      legacyDestinationPath: destinationPath,
+    };
+  }
+  system.variants[0] = {
+    ...canonicalVariant,
+    colorways: {
+      files: themes.files.map(migrate),
+      items: themes.items.map((item) => ({
+        ...item,
+        files: item.files.map(migrate),
+      })),
+      rebuild: 'Run npm run tokens:build to rebuild colorway tokens.',
+    },
+  };
+  put(source, 'system.emulsify.json', JSON.stringify(system));
+  git('add', '.');
+  git(
+    '-c',
+    'user.email=e2e@example.test',
+    '-c',
+    'user.name=Emulsify E2E',
+    'commit',
+    '-m',
+    'test: move fixture to colorways',
   );
   repository = pathToFileURL(source).href;
 });
@@ -181,7 +228,12 @@ export function writeProjectConfig(name) {
   return root;
 }
 
-export function installSystem(root, installArgs = [], expectedStatus = 0) {
+export function installSystem(
+  root,
+  installArgs = [],
+  expectedStatus = 0,
+  checkout = 'main',
+) {
   return run(
     root,
     [
@@ -190,7 +242,7 @@ export function installSystem(root, installArgs = [], expectedStatus = 0) {
       '--repository',
       repository,
       '--checkout',
-      'main',
+      checkout,
       '--yes',
       ...installArgs,
     ],

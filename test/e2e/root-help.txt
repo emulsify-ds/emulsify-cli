@@ -47,7 +47,7 @@ SYSTEMS
       -y, --yes                      Accept the install review or npm packages
       --skip-npm                     Report npm packages without installing them
       --skin <name|none>             Choose a skin for the system install
-      --themes <selection>           Choose all, none, or comma-separated themes
+      --colorways <selection>        Choose all, none, or comma-separated names
   system detach                   Detach the system and keep project components
       -y, --yes                      Skip the confirmation prompt
   system create [name]            Scaffold a system others can install from
@@ -57,7 +57,7 @@ SYSTEMS
 
 DESIGN
   skin list | use | add | remove  Manage the installed system’s skins
-  theme list | add | remove       Manage the installed system’s themes
+  colorway list | add | remove    Manage the installed system’s colorways
 
 MAINTENANCE
   audit [args...]                 Run the Emulsify Core audit

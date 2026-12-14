@@ -2,17 +2,27 @@ import type { EmulsifyVariant } from '@emulsify-cli/config';
 import CliError from '../../lib/CliError.js';
 
 type SkinConfig = NonNullable<EmulsifyVariant['skins']>;
-type ThemeConfig = NonNullable<EmulsifyVariant['themes']>;
+type ColorwayConfig = NonNullable<EmulsifyVariant['colorways']>;
 export type SkinItem = SkinConfig['items'][number];
-export type ThemeItem = ThemeConfig['items'][number];
+export type ColorwayItem = ColorwayConfig['items'][number];
 
-type AssetPath = { path: string; destinationPath: string };
+type AssetPath = {
+  path: string;
+  destinationPath: string;
+  legacyDestinationPath?: string;
+};
 export type DesignAsset = AssetPath & {
   kind: 'directory' | 'file';
   owner: string;
 };
 
-type DesignSelection = { skins: SkinItem[]; themes: ThemeItem[] };
+type DesignSelection = { skins: SkinItem[]; colorways: ColorwayItem[] };
+
+export function getVariantColorways(
+  variant: EmulsifyVariant,
+): ColorwayConfig | undefined {
+  return variant.colorways ?? variant.themes;
+}
 
 /** Get the selected skin and its ancestors, with the oldest ancestor first. */
 export function getSkinChain(skins: SkinConfig, name: string): SkinItem[] {
@@ -45,34 +55,35 @@ export function getSkinChain(skins: SkinConfig, name: string): SkinItem[] {
   return [...chain.values()].reverse();
 }
 
-/** Validate a list of theme names and keep the manifest's display order. */
-export function selectThemeItems(
-  themes: ThemeConfig,
+/** Validate a list of colorway names and keep the manifest's display order. */
+export function selectColorways(
+  colorways: ColorwayConfig,
   names: string[],
-): ThemeItem[] {
-  const available = themes.items.map((item) => item.name);
+): ColorwayItem[] {
+  const available = colorways.items.map((item) => item.name);
   const selected = new Set(names);
   const unknown = [...selected].filter((name) => !available.includes(name));
   if (unknown.length > 0) {
     throw new CliError(
-      `Unknown theme ${unknown.map((name) => JSON.stringify(name)).join(', ')}. Available themes: ${available.join(', ') || 'none'}.`,
+      `Unknown colorway ${unknown.map((name) => JSON.stringify(name)).join(', ')}. Available colorways: ${available.join(', ') || 'none'}.`,
     );
   }
-  return themes.items.filter((item) => selected.has(item.name));
+  return colorways.items.filter((item) => selected.has(item.name));
 }
 
 export function selectVariantDesign(
   variant: EmulsifyVariant,
-  { skin, themes }: { skin?: string; themes?: string } = {},
+  { skin, colorways }: { skin?: string; colorways?: string } = {},
 ): DesignSelection & { skin: string | undefined } {
   if (skin !== undefined && !variant.skins) {
     throw new CliError(
       'This system variant does not declare skins. Remove --skin and try again.',
     );
   }
-  if (themes !== undefined && !variant.themes) {
+  const available = getVariantColorways(variant);
+  if (colorways !== undefined && !available) {
     throw new CliError(
-      'This system variant does not declare themes. Remove --themes and try again.',
+      'This system variant does not declare colorways. Remove --colorways or its legacy alias --themes and try again.',
     );
   }
 
@@ -81,19 +92,23 @@ export function selectVariantDesign(
     variant.skins && activeSkin !== undefined
       ? getSkinChain(variant.skins, activeSkin)
       : [];
-  const themeOption = themes?.trim() ?? 'all';
-  let selectedThemes: ThemeItem[] = [];
-  if (variant.themes && themeOption !== 'none') {
-    selectedThemes =
-      themeOption === 'all'
-        ? variant.themes.items
-        : selectThemeItems(
-            variant.themes,
-            themeOption.split(',').map((name) => name.trim()),
+  const colorwayOption = colorways?.trim() ?? 'all';
+  let selectedColorways: ColorwayItem[] = [];
+  if (available && colorwayOption !== 'none') {
+    selectedColorways =
+      colorwayOption === 'all'
+        ? available.items
+        : selectColorways(
+            available,
+            colorwayOption.split(',').map((name) => name.trim()),
           );
   }
 
-  return { skin: activeSkin, skins: selectedSkins, themes: selectedThemes };
+  return {
+    skin: activeSkin,
+    skins: selectedSkins,
+    colorways: selectedColorways,
+  };
 }
 
 function designAsset(
@@ -117,27 +132,31 @@ export function getSkinAssets(skin: SkinItem): DesignAsset[] {
   ];
 }
 
-export function getThemeAssets(
-  themes: ThemeConfig | undefined,
-  selected: ThemeItem[],
+export function getColorwayAssets(
+  colorways: ColorwayConfig | undefined,
+  selected: ColorwayItem[],
 ): DesignAsset[] {
-  if (!themes || selected.length === 0) return [];
+  if (!colorways || selected.length === 0) return [];
+  const file = (asset: AssetPath, owner: string): DesignAsset => ({
+    ...designAsset(asset, owner, 'file'),
+    ...(asset.legacyDestinationPath !== undefined && {
+      legacyDestinationPath: asset.legacyDestinationPath,
+    }),
+  });
   return [
-    ...themes.files.map((asset) => designAsset(asset, 'theme-shared', 'file')),
-    ...selected.flatMap((theme) =>
-      theme.files.map((asset) =>
-        designAsset(asset, `theme:${theme.name}`, 'file'),
-      ),
+    ...colorways.files.map((asset) => file(asset, 'colorway-shared')),
+    ...selected.flatMap(({ name, files }) =>
+      files.map((asset) => file(asset, `colorway:${name}`)),
     ),
   ];
 }
 
 export function getDesignInstallAssets(
   variant: EmulsifyVariant,
-  { skins, themes }: DesignSelection,
+  { skins, colorways }: DesignSelection,
 ): DesignAsset[] {
   return [
     ...skins.flatMap(getSkinAssets),
-    ...getThemeAssets(variant.themes, themes),
+    ...getColorwayAssets(getVariantColorways(variant), colorways),
   ];
 }
