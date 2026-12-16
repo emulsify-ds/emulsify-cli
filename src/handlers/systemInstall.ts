@@ -37,6 +37,7 @@ import { confirmDiscardFiles, logInstallReport } from './installReport.js';
 import {
   getGeneralInstallAssets,
   getInstallRepositoryRoot,
+  getInstallItemOwners,
   planCachedInstall,
 } from '../util/project/planCachedInstall.js';
 import {
@@ -940,23 +941,32 @@ export default async function systemInstall(
     const currentOwnerNames = new Set(
       variantConf.components.map(({ name }) => `component:${name}`),
     );
+    const previous =
+      lock && normalizeRepositoryUrl(lock.repository) === repository
+        ? lock
+        : undefined;
     // Keep optional components still offered by this variant when reinstalling
     // essentials. Reconcile retired components and previously installed assets.
-    const retiredOwners =
-      lock && normalizeRepositoryUrl(lock.repository) === repository
-        ? [
-            ...new Set([
-              ...lock.installedOwners,
-              ...Object.values(lock.files).flatMap(({ owners }) => owners),
-            ]),
-          ].filter((owner) => !currentOwnerNames.has(owner))
-        : [];
+    const retiredOwners = previous
+      ? [
+          ...new Set([
+            ...previous.installedOwners,
+            ...Object.values(previous.files).flatMap(({ owners }) => owners),
+          ]),
+        ].filter((owner) => !currentOwnerNames.has(owner))
+      : [];
     const items = planCachedInstall(
       repositoryRoot,
       projectConfigPath,
       variantConf,
       componentsToInstall.map(({ name }) => name),
       [...getGeneralInstallAssets(variantConf), ...designAssets],
+      {
+        skins: design.skins,
+        moduleOwners: previous?.installedOwners.filter((owner) =>
+          currentOwnerNames.has(owner),
+        ),
+      },
     );
 
     markSessionMayHaveChanges();
@@ -967,7 +977,7 @@ export default async function systemInstall(
     ];
     const selectedOwners = new Set([
       ...installOwners,
-      ...items.map(({ owner }) => owner),
+      ...items.flatMap(getInstallItemOwners),
     ]);
     const uninstallOwners = retiredOwners.filter(
       (owner) => !selectedOwners.has(owner),

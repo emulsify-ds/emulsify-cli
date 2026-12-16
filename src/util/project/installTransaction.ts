@@ -9,6 +9,11 @@ import { EMULSIFY_PROJECT_CONFIG_FILE } from '../../lib/constants.js';
 import log from '../../lib/log.js';
 import normalizeRepositoryUrl from '../cache/normalizeRepositoryUrl.js';
 import safeResolveWithin from '../fs/safeResolveWithin.js';
+import type { SkinItem } from '../system/variantDesign.js';
+import {
+  getInstallItemOwners,
+  skinModuleOwnerPrefix,
+} from './planCachedInstall.js';
 import rewriteComponentIds from './rewriteComponentIds.js';
 
 const lockName = 'emulsify.lock.json';
@@ -27,6 +32,12 @@ export type InstallItem = {
   destination: string;
   owner: string;
   kind?: 'directory' | 'file';
+  skinModules?: {
+    directory: string;
+    skins: SkinItem[];
+    only: boolean;
+    nested?: boolean;
+  };
 };
 
 export type InstallFileChange = {
@@ -298,6 +309,23 @@ async function visitFiles(
   }
 }
 
+function installFileOwner(
+  item: InstallItem,
+  source: string,
+): string | undefined {
+  const modules = item.skinModules;
+  if (!modules) return item.owner;
+  const parts = relative(item.source, source).split(sep);
+  const index = parts.indexOf(modules.directory);
+  if (index === -1 || (index !== 0 && !modules.nested)) {
+    return modules.only ? undefined : item.owner;
+  }
+  const skin = modules.skins.find(({ name }) => name === parts[index + 1]);
+  if (skin && parts.length > index + 2) {
+    return skinModuleOwnerPrefix(skin.name) + item.owner;
+  }
+}
+
 async function stageFiles(
   options: InstallOptions,
   staging: string,
@@ -336,6 +364,8 @@ async function stageFiles(
       'Install destination',
     );
     await visitFiles(item.source, async (source, stat) => {
+      const owner = installFileOwner(item, source);
+      if (!owner) return;
       const target = safeResolveWithin(
         projectRoot,
         join(destination, relative(item.source, source)),
@@ -396,14 +426,14 @@ async function stageFiles(
             `The system supplies different files at "${key}": "${earlier.source}" and "${source}".`,
           );
         }
-        earlier.owners.add(item.owner);
+        earlier.owners.add(owner);
       } else {
         incoming.set(key, {
           source,
           sourceKey,
           staged,
           sha256: hash,
-          owners: new Set([item.owner]),
+          owners: new Set([owner]),
           rewritten: count,
         });
       }
@@ -512,7 +542,7 @@ async function planMerge(
     normalizeRepositoryUrl(previous.repository) ===
       normalizeRepositoryUrl(repository);
   const installed = new Set([
-    ...options.items.map(({ owner }) => owner),
+    ...options.items.flatMap(getInstallItemOwners),
     ...(options.installOwners ?? []),
   ]);
   const uninstalled = new Set(options.uninstallOwners);

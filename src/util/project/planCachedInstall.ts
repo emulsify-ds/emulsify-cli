@@ -1,7 +1,9 @@
 import type { EmulsifyVariant } from '@emulsify-cli/config';
-import { dirname, relative } from 'path';
+import { dirname, relative, resolve, sep } from 'path';
 import getCachedItemPath from '../cache/getCachedItemPath.js';
 import safeResolveWithin from '../fs/safeResolveWithin.js';
+import type { SkinItem } from '../system/variantDesign.js';
+import type { InstallItem } from './installTransaction.js';
 
 /**
  * Utility function to calculate the destination path of a component.
@@ -49,6 +51,19 @@ type InstallAsset = {
   kind?: 'directory' | 'file';
 };
 
+export function skinModuleOwnerPrefix(skin: string): string {
+  return `skin-module:${encodeURIComponent(skin)}:`;
+}
+
+export function getInstallItemOwners({ owner, skinModules }: InstallItem) {
+  return [
+    ...(skinModules?.only ? [] : [owner]),
+    ...(skinModules?.skins ?? []).map(
+      ({ name }) => skinModuleOwnerPrefix(name) + owner,
+    ),
+  ];
+}
+
 export function getInstallRepositoryRoot(
   systemName: string,
   repository: string,
@@ -85,26 +100,36 @@ export function planCachedInstall(
   variant: EmulsifyVariant,
   components: string[],
   assets: InstallAsset[] = [],
-) {
+  {
+    skins = [],
+    moduleOwners = [],
+  }: { skins?: SkinItem[]; moduleOwners?: string[] } = {},
+): InstallItem[] {
   const projectRoot = dirname(projectConfigPath);
-  return [
-    ...components.map((name) => {
-      const destination = getComponentDestination(
-        variant,
-        name,
-        projectConfigPath,
-      );
-      return {
-        destination,
-        source: safeResolveWithin(
-          repositoryRoot,
-          relative(projectRoot, destination),
-          'Component source',
-        ),
-        owner: `component:${name}`,
-      };
-    }),
-    ...assets.map(({ path, destinationPath, owner, kind }) => ({
+  const installed = new Set(moduleOwners);
+  const directory = variant.skins?.moduleDirectory;
+  function component(name: string, only = false): InstallItem {
+    const destination = getComponentDestination(
+      variant,
+      name,
+      projectConfigPath,
+    );
+    return {
+      destination,
+      source: safeResolveWithin(
+        repositoryRoot,
+        relative(projectRoot, destination),
+        'Component source',
+      ),
+      owner: `component:${name}`,
+      ...(directory && { skinModules: { directory, skins, only } }),
+    };
+  }
+  function asset(
+    { path, destinationPath, owner, kind }: InstallAsset,
+    only = false,
+  ): InstallItem {
+    return {
       destination: safeResolveWithin(
         projectRoot,
         destinationPath,
@@ -113,6 +138,54 @@ export function planCachedInstall(
       source: safeResolveWithin(repositoryRoot, path, 'Asset source'),
       owner,
       kind,
-    })),
+      ...(directory &&
+        isStructureDirectory(
+          { destinationPath, owner, kind },
+          variant,
+          projectRoot,
+        ) && {
+          skinModules: { directory, skins, only, nested: true },
+        }),
+    };
+  }
+
+  const items = [
+    ...components.map((name) => component(name)),
+    ...assets.map((entry) => asset(entry)),
   ];
+  if (!directory || skins.length === 0 || installed.size === 0) return items;
+
+  const included = new Set(items.map(({ owner }) => owner));
+  const needsModules = (owner: string) =>
+    installed.has(owner) && !included.has(owner);
+  return [
+    ...items,
+    ...variant.components
+      .filter(({ name }) => needsModules(`component:${name}`))
+      .map(({ name }) => component(name, true)),
+    ...getGeneralInstallAssets(variant)
+      .filter(
+        (entry) =>
+          needsModules(entry.owner) &&
+          isStructureDirectory(entry, variant, projectRoot),
+      )
+      .map((entry) => asset(entry, true)),
+  ];
+}
+
+function isStructureDirectory(
+  {
+    destinationPath,
+    owner,
+    kind,
+  }: Pick<InstallAsset, 'destinationPath' | 'owner' | 'kind'>,
+  variant: EmulsifyVariant,
+  projectRoot: string,
+): boolean {
+  if (kind !== 'directory' || !owner.startsWith('directory:')) return false;
+  const destination = resolve(projectRoot, destinationPath);
+  return variant.structureImplementations.some(({ directory }) => {
+    const root = resolve(projectRoot, directory);
+    return destination === root || destination.startsWith(root + sep);
+  });
 }

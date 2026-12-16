@@ -187,6 +187,11 @@
       "description": "Installable skins and the default skin for this variant.",
       "properties": {
         "default": { "$ref": "#/definitions/designName" },
+        "moduleDirectory": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Single directory name for skin modules beside each component."
+        },
         "items": {
           "type": "array",
           "items": {

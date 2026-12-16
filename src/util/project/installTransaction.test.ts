@@ -106,6 +106,67 @@ it('sorts file paths, records SHA-256 of rewritten contents, and leaves matching
   expect(await fs.readdir(projectRoot)).toEqual(['cta', lockName].sort());
 });
 
+it('installs component and structural modules only for the selected skins and reconciles each pair', async () => {
+  const air = {
+    name: 'air',
+    label: 'Air',
+    description: 'Light',
+    path: 'src/skins/air',
+    destinationPath: 'src/skins/air',
+    assets: {},
+  };
+  const modulePath = 'src/components/cta/skins/air/_cta-skin.scss';
+  const otherModule = 'src/components/cta/skins/classic/_cta-skin.scss';
+  const baseModule = 'src/base/parts/skins/air/_parts-skin.scss';
+  const moduleOptions = { directory: 'skins', skins: [air], only: false };
+  const items = [
+    { ...item('src/components/cta'), skinModules: moduleOptions },
+    {
+      ...item('src/base', 'src/base', 'directory:base'),
+      skinModules: { ...moduleOptions, nested: true },
+    },
+  ];
+  for (const path of [
+    'src/components/cta/cta.scss',
+    modulePath,
+    otherModule,
+    baseModule,
+  ]) {
+    await write(repositoryRoot, path, path);
+  }
+
+  await install({ items });
+  const lock = await readInstallLock(projectRoot);
+  expect(lock?.files[modulePath].owners).toEqual([
+    'skin-module:air:component:cta',
+  ]);
+  expect(lock?.files[baseModule].owners).toEqual([
+    'skin-module:air:directory:base',
+  ]);
+  expect(lock?.files[otherModule]).toBeUndefined();
+  await expect(read(otherModule)).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(read('src/components/cta/cta.scss')).resolves.toBe(
+    'src/components/cta/cta.scss',
+  );
+
+  await fs.unlink(join(repositoryRoot, modulePath));
+  await install({ items });
+  await expect(read(modulePath)).rejects.toMatchObject({ code: 'ENOENT' });
+
+  await install({
+    items: items.map((entry) => ({
+      ...entry,
+      skinModules: { ...entry.skinModules, skins: [] },
+    })),
+    uninstallOwners: [
+      'skin-module:air:component:cta',
+      'skin-module:air:directory:base',
+    ],
+  });
+  await expect(read(baseModule)).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(read(otherModule)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
 it('uses the same dry-run decisions for changed, missing, new, matching, and removed files', async () => {
   for (const name of [
     'edited.twig',
