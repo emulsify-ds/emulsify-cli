@@ -232,10 +232,12 @@ export function addSkinModuleCheckouts() {
   }));
   variant.components = [
     { name: 'accordion', structure: 'components', required: true },
+    { name: 'accordion/item', structure: 'components' },
     { name: 'slider', structure: 'components' },
   ];
   const slots = [
     'components/accordion/_accordion-skin.scss',
+    'components/accordion/item/_item-skin.scss',
     'components/slider/_slider-skin.scss',
     'layout/container/_container-skin.scss',
     'base/_base-skin.scss',

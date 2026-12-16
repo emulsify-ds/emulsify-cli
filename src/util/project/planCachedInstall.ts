@@ -144,7 +144,7 @@ export function planCachedInstall(
           variant,
           projectRoot,
         ) && {
-          skinModules: { directory, skins, only, nested: true },
+          skinModules: { directory, skins, only },
         }),
     };
   }

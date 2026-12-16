@@ -44,7 +44,6 @@ export type InstallItem = {
     directory: string;
     skins: SkinItem[];
     only: boolean;
-    nested?: boolean;
   };
 };
 
@@ -327,7 +326,9 @@ function installFileScope(
   if (!modules) return { owner: item.owner };
   const parts = relative(item.source, source).split(sep);
   const index = parts.indexOf(modules.directory);
-  if (index === -1 || (index !== 0 && !modules.nested)) {
+  // A parent component copies its descendants too. Scope a nested module to
+  // its skin even when the parent reaches it before the child component.
+  if (index === -1) {
     return modules.only ? undefined : { owner: item.owner };
   }
   const skin = modules.skins.find(({ name }) => name === parts[index + 1]);

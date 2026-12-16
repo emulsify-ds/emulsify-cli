@@ -274,7 +274,6 @@ it('plans a skin module add only for installed components and structure director
             directory: 'skins',
             skins: [skin],
             only: true,
-            nested: true,
           },
         }),
       ]),
