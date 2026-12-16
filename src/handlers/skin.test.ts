@@ -2,6 +2,7 @@ import { lstat, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import log from '../lib/log.js';
 import { runInstallTransaction } from '../util/project/installTransaction.js';
+import { skinModuleOwnerPrefix } from '../util/project/planCachedInstall.js';
 import {
   guardDesignConfig,
   installDesignAssets,
@@ -179,6 +180,7 @@ it('installs the inheritance chain in order and reports cancellation', async () 
     ],
     ['skin:base', 'skin:child'],
     { discardChanges: true, yes: true },
+    [base, child],
   );
 });
 
@@ -252,4 +254,43 @@ it('propagates an unexpected failure reading a local skin', async () => {
   (readDirectory as jest.Mock).mockResolvedValue([directory('personal')]);
   mockedLstat.mockRejectedValue(new Error('read failure'));
   await expect(skinRemove('base')).rejects.toThrow('read failure');
+});
+
+it('includes installed and retained module ownership when removing a skin', async () => {
+  const prefix = skinModuleOwnerPrefix('base');
+  const otherSkin = `${skinModuleOwnerPrefix('extra')}component:button`;
+  useContext({
+    ...active('none'),
+    installedOwners: new Set([
+      'skin:base',
+      `${prefix}component:button`,
+      otherSkin,
+    ]),
+    transaction: {
+      ...transaction,
+      expectedLock: {
+        repository,
+        checkout: 'older',
+        installedOwners: [],
+        files: {
+          'components/card/skins/_base.scss': {
+            sha256: 'a'.repeat(64),
+            owners: [`${prefix}component:card`],
+          },
+          'components/button/skins/_extra.scss': {
+            sha256: 'b'.repeat(64),
+            owners: [otherSkin],
+          },
+        },
+      },
+    },
+  });
+
+  await expect(skinRemove('base')).resolves.toBe('Removed skin "base".');
+  expect(removeDesignAssets).toHaveBeenCalledWith(
+    expect.objectContaining({ configPath }),
+    ['skin:base', `${prefix}component:button`, `${prefix}component:card`],
+    [`${folder}/base`],
+    [],
+  );
 });
