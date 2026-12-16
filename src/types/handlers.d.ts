@@ -22,6 +22,10 @@ declare module '@emulsify-cli/handlers' {
     checkout?: string | void;
     variant?: PlatformExpression | void;
     all?: boolean;
+    skin?: string;
+    colorways?: string;
+    themes?: string;
+    discardChanges?: boolean;
     /** Report component npm packages without changing the project manifest or running npm. */
     skipNpm?: boolean;
     /** Accept the guided installation review or direct install's npm packages. */
@@ -57,6 +61,7 @@ declare module '@emulsify-cli/handlers' {
 
   export type InstallComponentHandlerOptions = {
     force?: boolean;
+    discardChanges?: boolean;
     all?: boolean;
     dryRun?: boolean;
     /** Accept the npm packages a component requires without prompting. */

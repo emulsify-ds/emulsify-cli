@@ -1,14 +1,12 @@
 import { pathExists } from 'fs-extra';
+import { dirname, resolve } from 'path';
 import { confirm, select } from '@clack/prompts';
 import log from '../lib/log.js';
 import { markSessionMayHaveChanges, note } from '../lib/session.js';
 import { EMULSIFY_PROJECT_CONFIG_FILE } from '../lib/constants.js';
 import CliError from '../lib/CliError.js';
 import type { InstallComponentHandlerOptions } from '@emulsify-cli/handlers';
-import type { EmulsifyVariant } from '@emulsify-cli/config';
-import installComponentFromCache, {
-  getComponentDestination,
-} from '../util/project/installComponentFromCache.js';
+import normalizeRepositoryUrl from '../util/cache/normalizeRepositoryUrl.js';
 import buildComponentDependencyList from '../util/project/buildComponentDependencyList.js';
 import {
   applyComponentNpmInstall,
@@ -16,8 +14,20 @@ import {
   formatAddedNpmPackages,
   formatComponentNpmInstall,
   prepareComponentNpmInstall,
+  prepareComponentNpmWrite,
 } from '../util/project/installComponentNpmDependencies.js';
-import catchLater from '../util/catchLater.js';
+import { logComponentIdRewrites } from '../util/project/rewriteComponentIds.js';
+import { confirmDiscardFiles, logInstallReport } from './installReport.js';
+import {
+  getComponentDestination,
+  getInstallRepositoryRoot,
+  planCachedInstall,
+} from '../util/project/planCachedInstall.js';
+import {
+  readInstallLock,
+  runInstallTransaction,
+} from '../util/project/installTransaction.js';
+import planProjectConfigWrite from '../util/project/planProjectConfigWrite.js';
 import findFileInCurrentPath from '../util/fs/findFileInCurrentPath.js';
 import { requireInteractiveTerminal, runPrompt } from '../util/prompt/index.js';
 import { withEmulsifySystem } from './hofs/withEmulsifySystem.js';
@@ -41,52 +51,17 @@ function getDryRunInstallAction(exists: boolean, force: boolean): string {
   }
 
   if (force) {
-    return 'replace existing destination';
+    return 'merge into the existing destination';
   }
 
-  return 'prompt before replacing or skipping';
-}
-
-async function buildComponentInstallPlan(
-  variant: EmulsifyVariant,
-  componentNames: string[],
-  rootComponentName: string | undefined,
-  force: boolean,
-  projectConfigPath: string | void,
-): Promise<ComponentInstallPlanItem[]> {
-  if (!projectConfigPath) {
-    throw new CliError(
-      'Unable to find an Emulsify project to preview component installation into.',
-    );
-  }
-
-  const plan: ComponentInstallPlanItem[] = [];
-  for (const componentName of componentNames) {
-    const destination = getComponentDestination(
-      variant,
-      componentName,
-      projectConfigPath,
-    );
-    const exists = await pathExists(destination);
-
-    plan.push({
-      name: componentName,
-      isDependency: Boolean(
-        rootComponentName && componentName !== rootComponentName,
-      ),
-      destination,
-      exists,
-      action: getDryRunInstallAction(exists, force),
-    });
-  }
-
-  return plan;
+  return 'prompt before merging or skipping';
 }
 
 function logComponentInstallDryRun(
   targetLabel: string,
   dependencies: string[],
   plan: ComponentInstallPlanItem[],
+  rewriteFiles: string[],
   npmPackages: string,
 ): void {
   const dependencyList =
@@ -112,6 +87,12 @@ function logComponentInstallDryRun(
       dependencyList,
       'Planned component installs:',
       plannedInstalls,
+      ...(rewriteFiles.length
+        ? [
+            'Component ID rewrites:',
+            ...rewriteFiles.map((file) => `      - ${file}`),
+          ]
+        : []),
       'npm packages:',
       npmPackages,
       'No files were copied, removed, or overwritten.',
@@ -133,6 +114,7 @@ export default async function componentInstall(
   name: string | void,
   {
     force,
+    discardChanges,
     all,
     dryRun,
     refresh,
@@ -152,10 +134,8 @@ export default async function componentInstall(
   }
 
   // Load the configured system and variant before resolving component installs.
-  const { systemConf, variantConf } = await withEmulsifySystem(
-    'install components',
-    { refresh },
-  );
+  const context = await withEmulsifySystem('install components', { refresh });
+  const { emulsifyConfig, systemName, systemConf, variantConf } = context;
 
   if (needsSelection) {
     const selection = await runPrompt<ComponentInstallSelection>({
@@ -197,47 +177,57 @@ export default async function componentInstall(
   }
 
   const projectConfigPath = findFileInCurrentPath(EMULSIFY_PROJECT_CONFIG_FILE);
-  const plan: {
-    componentName: string;
-    isDependency: boolean;
-    force: boolean;
-  }[] = [];
+  if (!projectConfigPath) {
+    throw new CliError(
+      'Unable to find the Emulsify project to install components into.',
+    );
+  }
+  const projectRoot = dirname(projectConfigPath);
+  const skipDestinationPrompt = Boolean(installAll || force || discardChanges);
+  const plan: ComponentInstallPlanItem[] = [];
   for (const componentName of componentNames) {
     const isDependency = !installAll && componentName !== rootComponentName;
-    let currentForce = installAll || Boolean(force);
-    const destination =
-      !dryRun && !installAll && projectConfigPath
-        ? getComponentDestination(variantConf, componentName, projectConfigPath)
-        : undefined;
+    const destination = getComponentDestination(
+      variantConf,
+      componentName,
+      projectConfigPath,
+    );
+    const exists = await pathExists(destination);
 
-    if (destination && (await pathExists(destination)) && !currentForce) {
+    if (exists && !skipDestinationPrompt && !dryRun) {
       const dependencyNote = isDependency
         ? ` (required by "${rootComponentName}")`
         : '';
       const overwriteMessage = `The component "${componentName}"${dependencyNote} already exists.`;
-      currentForce = await runPrompt<boolean>({
+      const proceed = await runPrompt<boolean>({
         prompt: () =>
           confirm({
-            message: `${overwriteMessage} Would you like to replace it?`,
+            message: `${overwriteMessage} Would you like to reinstall it and keep project changes?`,
             initialValue: false,
           }),
         nonInteractive: {
-          error: `${overwriteMessage} Pass --force to replace existing components in non-interactive mode.`,
+          error: `${overwriteMessage} Pass --force to reinstall it in non-interactive mode.`,
         },
       });
-      if (!currentForce) {
+      if (!proceed) {
         log('info', `Skipping installation of component "${componentName}".`);
         continue;
       }
     }
 
-    plan.push({ componentName, isDependency, force: currentForce });
+    plan.push({
+      name: componentName,
+      isDependency,
+      destination,
+      exists,
+      action: getDryRunInstallAction(exists, skipDestinationPrompt),
+    });
   }
 
   const selectedComponents = installAll
     ? variantConf.components
-    : plan.map(({ componentName }) =>
-        variantConf.components.find(({ name }) => name === componentName)!,
+    : plan.map((item) =>
+        variantConf.components.find(({ name }) => name === item.name)!,
       );
   const npmPlan = await prepareComponentNpmInstall(
     systemConf.name,
@@ -246,94 +236,90 @@ export default async function componentInstall(
     Boolean(dryRun || skipNpm),
   );
 
+  if (plan.length === 0) return 'No components were installed';
+
+  const acceptedNpm =
+    !dryRun &&
+    (await confirmComponentNpmInstall(
+      npmPlan,
+      skipNpm,
+      yes,
+      plan.some(({ name }) => name === rootComponentName)
+        ? `The ${JSON.stringify(rootComponentName)} component`
+        : 'This component install',
+    ));
+  const { repository, checkout } = emulsifyConfig.system;
+  const repositoryRoot = getInstallRepositoryRoot(
+    systemName,
+    repository,
+    checkout,
+  );
+  const skins = variantConf.skins?.moduleDirectory
+    ? variantConf.skins
+    : undefined;
+  const lock = skins ? await readInstallLock(projectRoot) : undefined;
+  const installedOwners = new Set(
+    lock &&
+      normalizeRepositoryUrl(lock.repository) ===
+        normalizeRepositoryUrl(repository)
+      ? lock.installedOwners
+      : [],
+  );
+  const items = planCachedInstall(
+    repositoryRoot,
+    projectConfigPath,
+    variantConf,
+    plan.map(({ name }) => name),
+    [],
+    skins && {
+      skins: skins.items.filter(({ name }) =>
+        installedOwners.has(`skin:${name}`),
+      ),
+    },
+  );
+  const projectWrites = dryRun
+    ? []
+    : [await planProjectConfigWrite(projectConfigPath, emulsifyConfig)];
+  const npmWrite = prepareComponentNpmWrite(npmPlan, acceptedNpm);
+  if (npmWrite) projectWrites.push(npmWrite);
+  if (!dryRun) markSessionMayHaveChanges();
+  const report = await runInstallTransaction({
+    projectRoot,
+    repositoryRoot,
+    repository,
+    checkout,
+    systemName: systemConf.name,
+    machineName: emulsifyConfig.project.machineName,
+    items,
+    ...(skins ? { expectedLock: lock ?? null } : {}),
+    dryRun,
+    discardChanges,
+    confirmDiscard: (files) => confirmDiscardFiles(files, yes),
+    projectWrites,
+  });
+  if (report.cancelled)
+    return 'Component install cancelled. No project files were changed.';
+
   if (dryRun) {
-    const dependencies = installAll
-      ? []
-      : componentNames.filter((dependency) => dependency !== rootComponentName);
-    const preview = await buildComponentInstallPlan(
-      variantConf,
-      componentNames,
-      rootComponentName,
-      Boolean(installAll || force),
-      projectConfigPath,
-    );
     logComponentInstallDryRun(
       rootComponentName ?? 'all components',
-      dependencies,
-      preview,
+      plan.filter(({ isDependency }) => isDependency).map(({ name }) => name),
+      plan,
+      (report.rewriteFiles ?? []).map((file) => resolve(projectRoot, file)),
       formatComponentNpmInstall(npmPlan, skipNpm ? 'skip' : 'preview'),
     );
+    logInstallReport(report.files, { dryRun: true });
     return 'Dry run complete';
   }
 
-  if (plan.length === 0) return 'No components were installed';
-
-  const acceptedNpm = await confirmComponentNpmInstall(
-    npmPlan,
-    skipNpm,
-    yes,
-    plan.some(({ componentName }) => componentName === rootComponentName)
-      ? `The ${JSON.stringify(rootComponentName)} component`
-      : 'This component install',
-  );
-
-  // All decisions are final before the first copy can remove a destination.
-  markSessionMayHaveChanges();
-  const components = plan.map(
-    ({ componentName, isDependency, force }) =>
-      [
-        componentName,
-        isDependency,
-        catchLater(
-          installComponentFromCache(
-            systemConf,
-            variantConf,
-            componentName,
-            force,
-          ),
-        ),
-      ] as const,
-  );
-
-  const installedDeps: string[] = [];
-  const failedDeps: string[] = [];
-  const failureMessages: string[] = [];
-
-  for (const [cname, isDependency, promise] of components) {
-    try {
-      await promise;
-      if (isDependency) {
-        installedDeps.push(cname);
-      } else {
-        log(
-          'success',
-          `Success! The ${cname} component has been added to your project.`,
-        );
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      failureMessages.push(`Unable to install ${cname}: ${msg}`);
-      if (isDependency) {
-        failedDeps.push(cname);
-      }
-    }
-  }
-
+  logInstallReport(report.files);
+  logComponentIdRewrites(report.rewritten);
+  const installedDeps = plan.filter(({ isDependency }) => isDependency);
   if (installedDeps.length > 0) {
-    const depList = installedDeps.map((d) => `  → ${d}`).join('\n');
-    note(depList, 'Also installed');
-  }
-
-  if (failedDeps.length > 0) {
-    const failList = failedDeps.map((d) => `  → ${d}`).join('\n');
-    log(
-      'warn',
-      `The following dependencies could not be installed:\n${failList}`,
+    note(
+      installedDeps.map(({ name }) => `  → ${name}`).join('\n'),
+      'Also installed',
     );
-  }
-
-  if (failureMessages.length > 0) {
-    throw new CliError(failureMessages.join('\n'));
   }
 
   const added = await applyComponentNpmInstall(npmPlan, acceptedNpm);

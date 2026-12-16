@@ -1132,6 +1132,157 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
     assert.equal(existsSync(join(isolatedHome, '.emulsify', 'cache')), true);
   });
 
+  test('rewrites component IDs when installing a system or component', async (t) => {
+    const systemName = 'emulsify-ui-kit';
+    const systemPath = join(tempRoot, `${systemName}.git`);
+    const twig = `{{ include('${systemName}:cta') }}\n`;
+    const docs = `Use \`{{ include("${systemName}:cta") }}\`.\n`;
+    const componentTwig = join('components', 'card', 'card.twig');
+    const componentDocs = join('components', 'card', 'README.md');
+    const installedFiles = {
+      [componentTwig]: twig,
+      [componentDocs]: docs,
+      [join('shared', 'layouts', 'layout.twig')]: twig,
+      'usage.mdx': docs,
+    };
+    createGitRepository(systemPath, {
+      'system.emulsify.json': json({
+        name: systemName,
+        homepage: 'https://example.test/emulsify-ui-kit',
+        repository: 'https://example.test/emulsify-ui-kit.git',
+        structure: [{ name: 'components', description: 'Components' }],
+        variants: [
+          {
+            platform: 'drupal || wordpress',
+            structureImplementations: [
+              { name: 'components', directory: 'components' },
+            ],
+            components: [
+              { name: 'card', structure: 'components', required: true },
+            ],
+            directories: [
+              {
+                name: 'Shared templates',
+                path: 'assets/shared',
+                destinationPath: 'shared',
+              },
+            ],
+            files: [
+              {
+                name: 'Usage guide',
+                path: 'assets/usage.mdx',
+                destinationPath: 'usage.mdx',
+              },
+            ],
+          },
+        ],
+      }),
+      [componentTwig]: twig,
+      [componentDocs]: docs,
+      'assets/shared/layouts/layout.twig': twig,
+      'assets/usage.mdx': docs,
+    });
+
+    for (const [platform, machineName] of [
+      ['drupal', 'my_theme'],
+      ['wordpress', 'my-theme'],
+      ['none', 'craft-project'],
+    ]) {
+      await t.test(platform, () => {
+        const root = join(projectsRoot, machineName);
+        mkdirSync(root);
+        writeFileSync(
+          join(root, 'project.emulsify.json'),
+          json({
+            project: { platform, name: 'My Theme', machineName },
+            starter: { repository: starterRepository },
+          }),
+        );
+
+        const systemInstall = runCli(root, [
+          'system',
+          'install',
+          '--repository',
+          pathToFileURL(systemPath).href,
+          '--checkout',
+          'main',
+        ]);
+        assert.equal(
+          systemInstall.status,
+          0,
+          commandFailure('system install', systemInstall),
+        );
+        for (const [file, original] of Object.entries(installedFiles)) {
+          assert.equal(
+            readFileSync(join(root, file), 'utf8'),
+            original.replace(`${systemName}:`, `${machineName}:`),
+            `rewritten content of ${file}`,
+          );
+        }
+        assert.match(
+          systemInstall.stdout,
+          /Rewrote 4 component ID references\./u,
+        );
+        const installed = snapshotFiles(root);
+
+        writeFileSync(join(root, componentTwig), 'Local project content\n');
+        writeFileSync(
+          join(root, componentDocs),
+          'Local project documentation\n',
+        );
+        rmSync(join(root, componentDocs));
+        const before = snapshotFiles(root);
+        const args = ['component', 'install', 'card', '--force'];
+        const preview = runCli(root, [...args, '--dry-run']);
+        assert.equal(
+          preview.status,
+          0,
+          commandFailure('component install --dry-run', preview),
+        );
+        assert.match(
+          preview.stdout,
+          /Keep components\/card\/card\.twig.*system copy/u,
+        );
+        assert.match(preview.stdout, /Restore components\/card\/README\.md/u);
+        assert.match(preview.stdout, /Component ID rewrites:/u);
+        assert.match(preview.stdout, /components[/\\]card[/\\]card\.twig/u);
+        assert.match(preview.stdout, /components[/\\]card[/\\]README\.md/u);
+        assert.deepEqual(snapshotFiles(root), before);
+
+        const componentInstall = runCli(root, args);
+        assert.equal(
+          componentInstall.status,
+          0,
+          commandFailure('component install --force', componentInstall),
+        );
+        assert.match(
+          componentInstall.stdout,
+          /Rewrote 1 component ID reference\./u,
+        );
+        assert.match(
+          componentInstall.stdout,
+          /0 replaced, 1 kept, 1 restored, 0 skipped/u,
+        );
+        assert.equal(
+          readFileSync(join(root, componentTwig), 'utf8'),
+          'Local project content\n',
+        );
+        assert.equal(
+          readFileSync(join(root, componentDocs), 'utf8'),
+          docs.replace(`${systemName}:`, `${machineName}:`),
+        );
+
+        const discard = runCli(root, [...args, '--discard-changes', '--yes']);
+        assert.equal(
+          discard.status,
+          0,
+          commandFailure('explicit discard', discard),
+        );
+        assert.deepEqual(snapshotFiles(root), installed);
+      });
+    }
+  });
+
   test('clones a system with a non-interactive Git environment', () => {
     const name = 'non-interactive-git-project';
     const root = createComponentPackageProject(name, json({ name }));
@@ -1414,6 +1565,81 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
       { swiper: '^11.2.0' },
     );
     assert.equal(existsSync(log), true);
+    const lock = JSON.parse(
+      readFileSync(join(root, 'emulsify.lock.json'), 'utf8'),
+    );
+    assert.match(
+      lock.files['components/slider/fixture.txt'].sha256,
+      /^[a-f0-9]{64}$/u,
+    );
+    assert.equal(
+      readFileSync(join(root, 'components', 'slider', 'fixture.txt'), 'utf8'),
+      'slider fixture\n',
+    );
+  });
+
+  test('keeps system files, config, lock and dependencies when npm fails', () => {
+    const name = 'system-npm-failure';
+    const root = createComponentPackageProject(name, json({ name }));
+    const configPath = join(root, 'project.emulsify.json');
+    const { project, starter } = JSON.parse(readFileSync(configPath, 'utf8'));
+    writeFileSync(configPath, json({ project, starter }));
+    const { env, log } = recordNpmInvocations(1);
+    const result = runCli(
+      root,
+      [
+        'system',
+        'install',
+        '--repository',
+        systemRepository,
+        '--checkout',
+        'main',
+        '--all',
+        '--yes',
+      ],
+      env,
+    );
+
+    assert.equal(
+      result.status,
+      1,
+      commandFailure('system install npm failure', result),
+    );
+    assert.match(
+      result.stderr,
+      /Run npm install --ignore-scripts in .* to finish installing the packages\./u,
+    );
+    assert.equal(existsSync(log), true);
+    assert.deepEqual(JSON.parse(readFileSync(configPath, 'utf8')).system, {
+      repository: systemRepository,
+      checkout: 'main',
+    });
+    assert.deepEqual(
+      JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).dependencies,
+      { swiper: '^11.2.0' },
+    );
+    const lock = JSON.parse(
+      readFileSync(join(root, 'emulsify.lock.json'), 'utf8'),
+    );
+    assert.match(
+      lock.files['components/slider/fixture.txt'].sha256,
+      /^[a-f0-9]{64}$/u,
+    );
+    assert.equal(
+      readFileSync(join(root, 'components', 'slider', 'fixture.txt'), 'utf8'),
+      'slider fixture\n',
+    );
+    const retry = runCli(
+      root,
+      ['component', 'install', 'slider', '--force', '--yes'],
+      env,
+    );
+    assert.equal(
+      retry.status,
+      0,
+      commandFailure('reinstall after npm failure', retry),
+    );
+    assert.match(retry.stdout, /0 replaced, 0 kept, 0 restored, 1 skipped/u);
   });
 
   test('adds sorted npm packages and invokes npm once from the project root', () => {
@@ -1787,7 +2013,7 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
     const result = runCli(projectRoot, ['component', 'install', 'missing']);
 
     assert.equal(result.stdout, '');
-    assert.match(result.stderr, /Unable to install missing:/);
+    assert.match(result.stderr, /Cannot find cached install source .*missing/);
     assert.equal(existsSync(join(projectRoot, 'components', 'missing')), false);
 
     assert.notEqual(
@@ -1797,7 +2023,7 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
     );
   });
 
-  test('reports failure after a partial component install --all', () => {
+  test('leaves the project untouched when a component in --all cannot be staged', () => {
     const root = createComponentPackageProject(
       'partial-component-install',
       json({ name: 'partial-component-install' }),
@@ -1807,15 +2033,11 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
     config.project.platform = 'wordpress';
     config.variant.platform = 'wordpress';
     writeFileSync(configPath, json(config));
+    const before = snapshotFiles(root);
     const result = runCli(root, ['component', 'install', '--all']);
 
-    assert.equal(result.status, 1, commandFailure('partial install', result));
-    assert.match(result.stderr, /Unable to install missing:/u);
-    assert.match(result.stderr, /^Command failed\.$/mu);
-    assert.doesNotMatch(result.stderr, /No changes were made\./u);
-    assert.equal(
-      readFileSync(join(root, 'components', 'card', 'fixture.txt'), 'utf8'),
-      'card fixture\n',
-    );
+    assert.equal(result.status, 1, commandFailure('failed install', result));
+    assert.match(result.stderr, /Cannot find cached install source .*missing/u);
+    assert.deepEqual(snapshotFiles(root), before);
   });
 });

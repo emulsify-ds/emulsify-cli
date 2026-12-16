@@ -177,7 +177,7 @@ If `--checkout` is omitted, the starter repository default branch is cloned.
 
 After init, the generated `project.emulsify.json` stores a concrete platform value. It never stores compatibility expressions such as `drupal || wordpress` in `project.platform`.
 
-When a starter already contains `project.emulsify.json`, init preserves its project defaults and other top-level configuration. The requested platform, project name, machine name, and starter repository replace the starter's template identity. This lets starter-owned settings such as Drupal Single Directory Component output remain enabled.
+When a starter already contains `project.emulsify.json`, the requested platform, project name, machine name, and starter repository replace the starter's template identity. Init preserves other starter settings, including Drupal Single Directory Component output and the optional top-level [`storybook` object](./configuration.md#storybook-configuration).
 
 For a Drupal init, the file looks like this:
 

@@ -28,6 +28,15 @@ emulsify component i card
 
 The command installs the named component from the cached system into the project-relative directory defined by the selected variant structure.
 
+During installation, the CLI replaces the system name prefix in quoted
+component IDs with `project.machineName`. This applies to Drupal, WordPress,
+and generic (`project.platform: "none"`) projects with a compatible system
+variant. For example, `'emulsify-ui-kit:cta'` becomes `'my_theme:cta'` for the
+Drupal machine name `my_theme` or `'my-theme:cta'` for the WordPress machine
+name `my-theme`. The rewrite applies to single- and double-quoted IDs in
+`.twig`, `.js`, `.mjs`, `.md`, and `.mdx` files. When the CLI rewrites
+references, it reports how many it changed.
+
 In an interactive terminal, you can omit the name:
 
 ```bash
@@ -49,25 +58,43 @@ If the component declares dependencies, those dependencies are installed too.
 
 Installing `card` also installs its dependencies.
 
-## Overwrite Behavior
+## Reinstall A Component
 
-If the destination exists, `component install` prompts before replacing it.
+If the destination exists, `component install` asks whether to reinstall.
 
 ```bash
 emulsify component install card
 ```
 
-Use `--force` to replace without prompting:
+Use `--force` to reinstall without the destination prompt. The CLI uses
+[`emulsify.lock.json`](./configuration.md#install-lock) to keep edits and
+extra project files, restore missing files, and update or remove unchanged
+files according to the incoming component. A file already matching the new
+copy can be skipped. The report lists kept files and the cached system
+paths available for comparison.
 
 ```bash
 emulsify component install card --force
 ```
 
-Use `--all` to install every component from the selected variant. This mode force-installs all component destinations.
+Use `--all` to install every component in the selected variant with the same
+reinstall behavior.
 
 ```bash
 emulsify component install --all
 ```
+
+Use `--discard-changes` to reinstall and explicitly replace or delete
+conflicting files. The CLI shows the affected paths and asks for confirmation.
+`--yes` accepts that list without prompting.
+
+```bash
+emulsify component install card --discard-changes
+```
+
+For changes to system-managed color files, see
+[colorway commands](./cli-reference.md#colorway-list) and
+[system installation options](./cli-reference.md#system-install).
 
 ## Non-Interactive Installation
 
@@ -76,7 +103,8 @@ piped or redirected input, provide either a component name or `--all`; otherwise
 the command exits with an actionable error instead of waiting for input.
 
 If a named component destination already exists, the non-interactive command
-exits unless `--force` is passed to replace it without an overwrite prompt:
+requires `--force` to reinstall with project changes preserved. Pass both
+`--discard-changes` and `--yes` to discard the reported edits in a script.
 
 ```bash
 emulsify component install card --force
@@ -85,8 +113,8 @@ emulsify component install card --force
 ## Dry Runs
 
 Use `--dry-run` to preview component and npm package installation without
-making project changes. Provide a component name or `--all`. The preview skips
-the npm confirmation prompt.
+making project changes. Provide a component name or `--all`. You can include
+`--discard-changes` to preview which edits that option would discard.
 
 ```bash
 emulsify component install card --dry-run
@@ -95,13 +123,15 @@ emulsify component install --all --dry-run
 
 Dry-run output includes:
 
-| Output             | Meaning                                                                         |
-| ------------------ | ------------------------------------------------------------------------------- |
-| Dependencies       | Components that will be installed because the target component depends on them. |
-| Destination        | Project path where each component would be copied.                              |
-| Destination exists | Whether the destination currently exists.                                       |
-| Real run would     | Whether the real command would copy, replace, or prompt.                        |
-| npm packages       | Packages that would be added, are already satisfied, or need attention.         |
+| Output                | Meaning                                                                         |
+| --------------------- | ------------------------------------------------------------------------------- |
+| Dependencies          | Components that will be installed because the target component depends on them. |
+| Destination           | Project path where each component would be copied.                              |
+| Destination exists    | Whether the destination currently exists.                                       |
+| Real run would        | Whether the real command would copy, merge, or prompt.                           |
+| Files                 | Which paths would be replaced, kept, restored, deleted, or skipped.              |
+| Component ID rewrites | Destination files where component IDs would be rewritten.                       |
+| npm packages          | Packages that would be added, are already satisfied, or need attention.         |
 
 ## npm packages
 
@@ -141,9 +171,13 @@ project has no `packageManager` field, the CLI checks for pnpm, Yarn, and Bun
 lockfiles before npm lockfiles and defaults to npm if it finds none.
 
 A component that needs npm packages requires a valid `package.json` in the
-project root. If the npm install fails, the copied components and new dependency
-entries stay in place. Run `npm install --ignore-scripts` in the project root to
-finish.
+project root. The CLI commits its file merge, project config updates,
+`emulsify.lock.json`, and any new `package.json` dependency entries together.
+A failure in that transaction restores the previous project files. npm runs
+after the transaction commits. If npm fails, the project files, configuration,
+lock, and dependency entries stay in place. Run `npm install --ignore-scripts`
+in the project root to finish. The lock already records the files the CLI
+installed.
 
 `--skip-npm` and `--dry-run` warn about invalid npm declarations and report any
 valid declarations that remain. On `component install`, `--dry-run` also previews

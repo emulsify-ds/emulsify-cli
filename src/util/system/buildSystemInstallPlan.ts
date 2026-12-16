@@ -3,7 +3,7 @@ import type { EmulsifySystem, EmulsifyVariant } from '@emulsify-cli/config';
 import { dirname, relative, sep } from 'path';
 import safeResolveWithin from '../fs/safeResolveWithin.js';
 import buildComponentDependencyList from '../project/buildComponentDependencyList.js';
-import { getComponentDestination } from '../project/installComponentFromCache.js';
+import { getComponentDestination } from '../project/planCachedInstall.js';
 
 type SystemComponent = EmulsifyVariant['components'][number];
 
@@ -76,6 +76,7 @@ export default function buildSystemInstallPlan(
   variantConf: EmulsifyVariant,
   installAll: boolean,
   projectConfigPath: string,
+  designAssets: { kind: 'directory' | 'file'; destinationPath: string }[] = [],
 ): SystemInstallPlan {
   const projectRoot = dirname(projectConfigPath);
   const requiredComponents = variantConf.components.filter(
@@ -99,8 +100,14 @@ export default function buildSystemInstallPlan(
     }),
   );
 
-  const directories = variantConf.directories || [];
-  const files = variantConf.files || [];
+  const directories = [
+    ...(variantConf.directories ?? []),
+    ...designAssets.filter(({ kind }) => kind === 'directory'),
+  ];
+  const files = [
+    ...(variantConf.files ?? []),
+    ...designAssets.filter(({ kind }) => kind === 'file'),
+  ];
   const directoryAssetDestinations = uniqueInOrder(
     directories.map(({ destinationPath }) => {
       const destination = safeResolveWithin(
