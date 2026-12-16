@@ -2,7 +2,15 @@ import { createHash } from 'node:crypto';
 import type { Stats } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from 'node:path';
 
 import CliError from '../../lib/CliError.js';
 import { EMULSIFY_PROJECT_CONFIG_FILE } from '../../lib/constants.js';
@@ -44,7 +52,7 @@ export type InstallFileChange = {
   action: 'replace' | 'keep' | 'restore' | 'skip' | 'delete';
   path: string;
   source?: string;
-  migration?: { from: string; collision?: true };
+  migration?: { from: string; collision?: true; kind?: 'skin module' };
 };
 
 type ColorwayMigrationAsset = {
@@ -95,6 +103,7 @@ type StagedFile = {
   sha256: string;
   owners: Set<string>;
   rewritten: number;
+  skinMove?: { legacy: string; owner: string; legacyOwner: string };
 };
 
 type Snapshot = {
@@ -309,21 +318,48 @@ async function visitFiles(
   }
 }
 
-function installFileOwner(
+function installFileScope(
   item: InstallItem,
   source: string,
-): string | undefined {
+  projectRoot: string,
+): { owner: string; skinMove?: StagedFile['skinMove'] } | undefined {
   const modules = item.skinModules;
-  if (!modules) return item.owner;
+  if (!modules) return { owner: item.owner };
   const parts = relative(item.source, source).split(sep);
   const index = parts.indexOf(modules.directory);
   if (index === -1 || (index !== 0 && !modules.nested)) {
-    return modules.only ? undefined : item.owner;
+    return modules.only ? undefined : { owner: item.owner };
   }
   const skin = modules.skins.find(({ name }) => name === parts[index + 1]);
-  if (skin && parts.length > index + 2) {
-    return skinModuleOwnerPrefix(skin.name) + item.owner;
+  if (!skin || parts.length <= index + 2) return undefined;
+
+  const owner = skinModuleOwnerPrefix(skin.name) + item.owner;
+  const packagePath = safeResolveWithin(
+    projectRoot,
+    skin.destinationPath,
+    'Skin package',
+  );
+  if (dirname(packagePath) === projectRoot) return { owner };
+  const slotDirectory = join(item.destination, ...parts.slice(0, index));
+  // Package modules mirror a slot's path relative to the source root.
+  const fromSourceRoot = relative(dirname(dirname(packagePath)), slotDirectory);
+  if (
+    fromSourceRoot === '..' ||
+    fromSourceRoot.startsWith(`..${sep}`) ||
+    isAbsolute(fromSourceRoot)
+  ) {
+    return { owner };
   }
+  const legacy = pathKey(
+    projectRoot,
+    join(packagePath, fromSourceRoot, ...parts.slice(index + 2)),
+  );
+  return {
+    owner,
+    ...(isLockPath(legacy, projectRoot) && {
+      skinMove: { legacy, owner, legacyOwner: `skin:${skin.name}` },
+    }),
+  };
 }
 
 async function stageFiles(
@@ -364,8 +400,9 @@ async function stageFiles(
       'Install destination',
     );
     await visitFiles(item.source, async (source, stat) => {
-      const owner = installFileOwner(item, source);
-      if (!owner) return;
+      const scope = installFileScope(item, source, projectRoot);
+      if (!scope) return;
+      const { owner, skinMove } = scope;
       const target = safeResolveWithin(
         projectRoot,
         join(destination, relative(item.source, source)),
@@ -427,6 +464,7 @@ async function stageFiles(
           );
         }
         earlier.owners.add(owner);
+        earlier.skinMove ??= skinMove;
       } else {
         incoming.set(key, {
           source,
@@ -435,6 +473,7 @@ async function stageFiles(
           sha256: hash,
           owners: new Set([owner]),
           rewritten: count,
+          skinMove,
         });
       }
     });
@@ -442,19 +481,24 @@ async function stageFiles(
   return incoming;
 }
 
-type ColorwayMove = { path: string; legacy: string; owner?: string };
+type FileMove = {
+  path: string;
+  legacy: string;
+  owner?: string;
+  legacyOwner?: string;
+};
 
 async function findColorwayMoves(
   root: string,
   assets: ColorwayMigrationAsset[],
   existing: ReadonlyMap<string, InstallLock['files'][string]>,
-): Promise<ColorwayMove[]> {
+): Promise<FileMove[]> {
   const key = (path: string) =>
     pathKey(root, safeResolveWithin(root, path, 'Colorway migration path'));
   const declared = new Set(
     assets.map(({ destinationPath }) => key(destinationPath)),
   );
-  const managed = new Map<string, ColorwayMove>();
+  const managed = new Map<string, FileMove>();
   const legacyPaths = new Set<string>();
   const layouts = new Map<
     string,
@@ -493,7 +537,7 @@ async function findColorwayMoves(
     layouts.set(JSON.stringify([from, to, suffix]), { from, to, suffix });
   }
 
-  const custom = new Map<string, ColorwayMove>();
+  const custom = new Map<string, FileMove>();
   const customSources = new Map<string, string>();
   for (const { from, to, suffix } of layouts.values()) {
     const folder = resolve(root, from);
@@ -597,16 +641,23 @@ async function planMerge(
     rewriteFiles.push(path);
   }
 
-  if (sameSystem && options.colorwayMigration?.length) {
-    const moves = await findColorwayMoves(
-      projectRoot,
-      options.colorwayMigration,
-      existing,
-    );
-    for (const { path, legacy, owner } of moves) {
+  if (sameSystem) {
+    const moves = options.colorwayMigration?.length
+      ? await findColorwayMoves(
+          projectRoot,
+          options.colorwayMigration,
+          existing,
+        )
+      : [];
+    for (const [path, { skinMove }] of incoming) {
+      if (skinMove && path !== skinMove.legacy)
+        moves.push({ path, ...skinMove });
+    }
+    for (const { path, legacy, owner, legacyOwner } of moves) {
       const input = incoming.get(path);
       if (owner && !input?.owners.has(owner)) continue;
       const entry = existing.get(legacy);
+      const kind = legacyOwner ? ('skin module' as const) : undefined;
       const legacyTarget = resolve(projectRoot, legacy);
       const target = resolve(projectRoot, path);
       const before = await snapshot(projectRoot, legacyTarget);
@@ -614,8 +665,11 @@ async function planMerge(
       const owned =
         entry &&
         owner &&
-        entry.owners.includes(owner) &&
-        entry.owners.every((fileOwner) => input?.owners.has(fileOwner));
+        entry.owners.includes(legacyOwner ?? owner) &&
+        entry.owners.every(
+          (fileOwner) =>
+            fileOwner === legacyOwner || input?.owners.has(fileOwner),
+        );
       const hasConflictingDestination =
         destination &&
         (before ||
@@ -631,6 +685,7 @@ async function planMerge(
         (before &&
           (existing.has(path) ||
             before.kind !== 'file' ||
+            (legacyOwner && !owned) ||
             (entry && !owned) ||
             (!owner && input) ||
             incoming.has(legacy)))
@@ -641,7 +696,7 @@ async function planMerge(
           action: 'keep',
           path,
           source: input?.source,
-          migration: { from: legacy, collision: true },
+          migration: { from: legacy, collision: true, kind },
         });
         continue;
       }
@@ -658,7 +713,7 @@ async function planMerge(
       next.delete(legacy);
       candidates.delete(legacy);
       migrationDeletes.push({ path: legacyTarget, before });
-      const migration = { from: legacy };
+      const migration = { from: legacy, kind };
       const unchanged =
         input && before.signature === (entry?.sha256 ?? input.sha256);
       if (unchanged) {
@@ -675,7 +730,7 @@ async function planMerge(
         recordRewrites(path, input);
         files.push({ action: 'replace', path, migration });
       } else {
-        const staged = join(staging, `colorway-${migrationDeletes.length}`);
+        const staged = join(staging, `moved-${migrationDeletes.length}`);
         await fs.copyFile(legacyTarget, staged);
         await fs.chmod(staged, before.mode);
         if (!sameSnapshot(before, await snapshot(staging, staged))) {

@@ -1005,7 +1005,8 @@ export default async function systemInstall(
       colorways &&
       (design.colorways.length > 0 ||
         report.files.some(
-          ({ migration }) => migration && !migration.collision,
+          ({ migration }) =>
+            migration && !migration.kind && !migration.collision,
         ) ||
         uninstallOwners.some(
           (owner) =>

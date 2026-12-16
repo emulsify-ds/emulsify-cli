@@ -31,11 +31,13 @@ export function logInstallReport(
   for (const { action, path, source, migration } of files) {
     counts[action]++;
     if (migration) {
+      const kind = migration.kind ?? 'colorway';
+      const title = kind.charAt(0).toUpperCase() + kind.slice(1);
       log(
         'info',
         migration.collision
-          ? `Colorway migration collision from "${migration.from}" to "${path}". Resolve the paths and retry.`
-          : `Migrated colorway file "${migration.from}" to "${path}".`,
+          ? `${title} migration collision from "${migration.from}" to "${path}". Resolve the paths and retry.`
+          : `Migrated ${kind} file "${migration.from}" to "${path}".`,
       );
     }
     if (dryRun || action === 'keep') {
