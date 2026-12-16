@@ -17,6 +17,7 @@ import {
   getColorwayAssets,
   getVariantColorways,
   type DesignAsset,
+  type SkinItem,
 } from '../util/system/variantDesign.js';
 import { withEmulsifySystem } from './hofs/withEmulsifySystem.js';
 import { confirmDiscardFiles, logInstallReport } from './installReport.js';
@@ -101,6 +102,7 @@ export async function installDesignAssets(
   assets: DesignAsset[],
   installOwners: string[],
   { discardChanges, yes }: DesignInstallOptions,
+  skins?: SkinItem[],
 ): Promise<boolean> {
   const { repositoryRoot } = context.transaction;
   const colorways = getVariantColorways(context.variantConf);
@@ -112,6 +114,7 @@ export async function installDesignAssets(
       context.variantConf,
       [],
       assets,
+      skins && { skins, moduleOwners: [...context.installedOwners] },
     ),
     installOwners,
     ...(installOwners.includes('colorway-shared') && colorways

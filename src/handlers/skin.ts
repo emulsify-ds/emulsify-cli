@@ -3,6 +3,7 @@ import { basename, dirname, join } from 'node:path';
 import CliError from '../lib/CliError.js';
 import log from '../lib/log.js';
 import { runInstallTransaction } from '../util/project/installTransaction.js';
+import { skinModuleOwnerPrefix } from '../util/project/planCachedInstall.js';
 import { getSkinAssets, getSkinChain } from '../util/system/variantDesign.js';
 import {
   guardDesignConfig,
@@ -134,6 +135,7 @@ export async function skinAdd(
     chain.flatMap(getSkinAssets),
     chain.map(({ name }) => `skin:${name}`),
     options,
+    chain,
   );
   if (!applied) return 'Skin install cancelled. No project files were changed.';
   return `Installed skins: ${chain.map(({ name }) => name).join(', ')}.`;
@@ -195,7 +197,15 @@ export async function skinRemove(name: string): Promise<string> {
   const ownedPaths = getSkinAssets(item).map(
     ({ destinationPath }) => destinationPath,
   );
-  await removeDesignAssets(context, [owner], ownedPaths, [
+  const moduleOwnerPrefix = skinModuleOwnerPrefix(name);
+  const lockFiles = context.transaction.expectedLock?.files ?? {};
+  const moduleOwners = new Set(
+    [
+      ...context.installedOwners,
+      ...Object.values(lockFiles).flatMap(({ owners }) => owners),
+    ].filter((owner) => owner.startsWith(moduleOwnerPrefix)),
+  );
+  await removeDesignAssets(context, [owner, ...moduleOwners], ownedPaths, [
     ...otherSkinPaths,
     ...localAssets,
   ]);

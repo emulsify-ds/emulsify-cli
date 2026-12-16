@@ -106,15 +106,41 @@ function validateDesignPaths(
   );
 }
 
+function isPortableDirectoryName(name: string): boolean {
+  const basename = name.split('.', 1)[0].trimEnd();
+  return (
+    name.isWellFormed() &&
+    !/[<>:"/\\|?*\p{Cc}]|[ .]$/u.test(name) &&
+    name.toLowerCase() !== '.git' &&
+    !/^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])$/iu.test(
+      basename,
+    )
+  );
+}
+
+function portableDirectoryError(name: string, location: string): ErrorObject {
+  return designError(
+    location,
+    `must be a single portable directory name (got ${JSON.stringify(name)})`,
+  );
+}
+
 function validateDesignNames(
   items: { name: string }[],
   reservedNames: string[],
   location: string,
+  directoryNames = false,
 ): ErrorObject[] {
   const seen = new Set<string>();
   return items.flatMap(({ name }, index) => {
     const path = `${location}/${index}/name`;
-    if (reservedNames.includes(name)) {
+    if (directoryNames && !isPortableDirectoryName(name)) {
+      return [portableDirectoryError(name, path)];
+    }
+    const identity = directoryNames
+      ? name.normalize('NFC').toLowerCase()
+      : name;
+    if (reservedNames.includes(identity)) {
       return [
         designError(
           path,
@@ -122,10 +148,10 @@ function validateDesignNames(
         ),
       ];
     }
-    if (seen.has(name)) {
+    if (seen.has(identity)) {
       return [designError(path, `duplicates the name ${JSON.stringify(name)}`)];
     }
-    seen.add(name);
+    seen.add(identity);
     return [];
   });
 }
@@ -205,7 +231,26 @@ function validateVariantDesign(
   if (skins) {
     const skinLocation = `${location}/skins/items`;
     const names = new Set(skins.items.map(({ name }) => name));
-    errors.push(...validateDesignNames(skins.items, ['none'], skinLocation));
+    const { moduleDirectory } = skins;
+    if (
+      moduleDirectory !== undefined &&
+      !isPortableDirectoryName(moduleDirectory)
+    ) {
+      errors.push(
+        portableDirectoryError(
+          moduleDirectory,
+          `${location}/skins/moduleDirectory`,
+        ),
+      );
+    }
+    errors.push(
+      ...validateDesignNames(
+        skins.items,
+        ['none'],
+        skinLocation,
+        moduleDirectory !== undefined,
+      ),
+    );
     if (!names.has(skins.default)) {
       errors.push(
         designError(

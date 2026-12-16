@@ -37,6 +37,14 @@ emulsify component install card
 emulsify component create promo-card --directory molecules --type twig
 ```
 
+For systems that offer skins, use `emulsify skin list` to see your choices,
+`emulsify skin add <name>` to install a package, `emulsify skin use <name>` to
+select it, and `emulsify skin remove <name>` to remove an inactive skin.
+Use `emulsify skin use none` to build without a skin. Restart your development
+build and Storybook after switching. Systems that declare `skins.moduleDirectory`
+install the selected skin modules beside their components. See
+[skins and colorways](./docs/systems.md#declare-skins-and-colorways).
+
 Built-in platforms are `drupal`, `wordpress`, and `none`. For WordPress child themes, use the WordPress platform and starter:
 
 ```bash

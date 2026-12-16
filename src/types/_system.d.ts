@@ -184,6 +184,10 @@ export interface Skins {
    * A name that can be passed as one selection in the CLI.
    */
   default: string;
+  /**
+   * Single directory name for skin modules beside each component.
+   */
+  moduleDirectory?: string;
   items: {
     /**
      * A name that can be passed as one selection in the CLI.

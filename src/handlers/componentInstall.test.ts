@@ -8,6 +8,7 @@ jest.mock('../util/cache/getJsonFromCachedFile', () => jest.fn());
 jest.mock('../util/cache/cloneIntoCache', () => jest.fn());
 jest.mock('../util/project/planProjectConfigWrite', () => jest.fn());
 jest.mock('../util/project/installTransaction', () => ({
+  readInstallLock: jest.fn(),
   runInstallTransaction: jest.fn(),
 }));
 jest.mock('../util/fs/findFileInCurrentPath', () => jest.fn());
@@ -54,7 +55,10 @@ import getEmulsifyConfig from '../util/project/getEmulsifyConfig.js';
 import getJsonFromCachedFile from '../util/cache/getJsonFromCachedFile.js';
 import cloneIntoCache from '../util/cache/cloneIntoCache.js';
 import planProjectConfigWrite from '../util/project/planProjectConfigWrite.js';
-import { runInstallTransaction } from '../util/project/installTransaction.js';
+import {
+  readInstallLock,
+  runInstallTransaction,
+} from '../util/project/installTransaction.js';
 import findFileInCurrentPath from '../util/fs/findFileInCurrentPath.js';
 import installDependencies from '../util/project/installDependencies.js';
 import componentInstall from './componentInstall.js';
@@ -384,7 +388,74 @@ describe('componentInstall', () => {
       ],
     });
     expectInstall(['button', 'icon']);
+    expect(readInstallLock).not.toHaveBeenCalled();
   });
+
+  it.each([true, false])(
+    'selects component modules only from a matching system lock (%s)',
+    async (matchingRepository) => {
+      const matchingSkin = {
+        name: 'classic',
+        label: 'Classic',
+        description: 'Classic skin',
+        path: 'skins/classic',
+        destinationPath: 'skins/classic',
+        assets: {},
+      };
+      const otherSkin = { ...matchingSkin, name: 'air' };
+      getJsonFromCachedFileMock.mockResolvedValueOnce({
+        ...system,
+        variants: [
+          {
+            ...variant,
+            skins: {
+              default: 'air',
+              items: [matchingSkin, otherSkin],
+              moduleDirectory: 'skins',
+            },
+          },
+        ],
+      });
+      const lock = {
+        repository: matchingRepository
+          ? projectConfig.system.repository + '/'
+          : 'https://example.test/other.git',
+        checkout: 'previous',
+        installedOwners: ['skin:classic'],
+        files: {},
+      };
+      jest.mocked(readInstallLock).mockResolvedValueOnce(lock);
+
+      await expect(componentInstall('button', { dryRun: true })).resolves.toBe(
+        'Dry run complete',
+      );
+
+      expect(readInstallLock).toHaveBeenCalledWith(projectRoot);
+      expect(installMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          expectedLock: lock,
+          dryRun: true,
+          items: ['button', 'icon'].map((name) =>
+            expect.objectContaining({
+              owner: `component:${name}`,
+              ...(matchingRepository && {
+                skinModules: {
+                  directory: 'skins',
+                  skins: [matchingSkin],
+                  only: false,
+                },
+              }),
+            }),
+          ),
+        }),
+      );
+      if (!matchingRepository) {
+        for (const item of installMock.mock.calls[0][0].items) {
+          expect(item.skinModules?.skins ?? []).toEqual([]);
+        }
+      }
+    },
+  );
 
   it('installs all components when the interactive all choice is selected', async () => {
     selectMock.mockImplementationOnce(async ({ options }) => {

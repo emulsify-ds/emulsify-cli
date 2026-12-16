@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { after, before } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -17,6 +17,28 @@ export const rebuild = 'Run npm run tokens:build to rebuild theme tokens.';
 let fixtures;
 let environment;
 let repository;
+
+function git(source, ...args) {
+  return execFileSync('git', args, {
+    cwd: source,
+    stdio: 'pipe',
+    env: environment,
+  });
+}
+
+function commitFixture(source, message) {
+  git(source, 'add', '.');
+  git(
+    source,
+    '-c',
+    'user.email=e2e@example.test',
+    '-c',
+    'user.name=Emulsify E2E',
+    'commit',
+    '-m',
+    message,
+  );
+}
 
 export function put(root, path, contents) {
   const target = join(root, path);
@@ -153,21 +175,10 @@ before(() => {
   put(source, 'roles/dawn.tokens.json', 'dawn\n');
   put(source, 'roles/dusk.tokens.json', 'dusk\n');
 
-  const git = (...args) =>
-    execFileSync('git', args, { cwd: source, stdio: 'pipe', env: environment });
-  git('init', '--initial-branch=main');
-  git('add', '.');
-  git(
-    '-c',
-    'user.email=e2e@example.test',
-    '-c',
-    'user.name=Emulsify E2E',
-    'commit',
-    '-m',
-    'test: add design fixture',
-  );
+  git(source, 'init', '--initial-branch=main');
+  commitFixture(source, 'test: add design fixture');
 
-  git('checkout', '-b', 'colorways');
+  git(source, 'checkout', '-b', 'colorways');
   const system = JSON.parse(read(source, 'system.emulsify.json'));
   const { themes, ...canonicalVariant } = system.variants[0];
   function migrate({ path, destinationPath }) {
@@ -197,18 +208,84 @@ before(() => {
     },
   };
   put(source, 'system.emulsify.json', JSON.stringify(system));
-  git('add', '.');
-  git(
-    '-c',
-    'user.email=e2e@example.test',
-    '-c',
-    'user.name=Emulsify E2E',
-    'commit',
-    '-m',
-    'test: move fixture to colorways',
-  );
+  commitFixture(source, 'test: move fixture to colorways');
   repository = pathToFileURL(source).href;
 });
+
+export function addSkinModuleCheckouts() {
+  const source = fileURLToPath(repository);
+  git(source, 'checkout', '-b', 'legacy-skin-modules', 'main');
+  const system = JSON.parse(read(source, 'system.emulsify.json'));
+  const [variant] = system.variants;
+  const structures = ['components', 'layout', 'base'];
+  system.structure = structures.map((name) => ({
+    name,
+    description: `Fixture ${name}`,
+  }));
+  variant.structureImplementations = structures.map((name) => ({
+    name,
+    directory: `src/${name}`,
+  }));
+  variant.directories = ['layout', 'base'].map((name) => ({
+    name,
+    ...file(`src/${name}`, `src/${name}`),
+  }));
+  variant.components = [
+    { name: 'accordion', structure: 'components', required: true },
+    { name: 'slider', structure: 'components' },
+  ];
+  const slots = [
+    'components/accordion/_accordion-skin.scss',
+    'components/slider/_slider-skin.scss',
+    'layout/container/_container-skin.scss',
+    'base/_base-skin.scss',
+  ];
+  for (const slot of slots) {
+    const url = slot.replace('/_', '/').replace(/\.scss$/, '');
+    put(source, `src/${slot}`, `@forward 'emulsify-skin:${url}';\n`);
+  }
+  put(
+    source,
+    'src/components/accordion/accordion.twig',
+    '<details></details>\n',
+  );
+  put(source, 'src/components/slider/slider.twig', '<div></div>\n');
+
+  for (const item of variant.skins.items) {
+    item.path = item.destinationPath = `src/skins/${item.name}`;
+    put(
+      source,
+      `${item.path}/skin.json`,
+      JSON.stringify({
+        name: item.name,
+        extends: item.extends,
+      }),
+    );
+    put(
+      source,
+      `${item.path}/lib/_settings.scss`,
+      `// ${item.name} settings\n`,
+    );
+    put(source, `${item.path}/tokens/settings.tokens.json`, '{}\n');
+    for (const slot of slots) {
+      put(source, `${item.path}/${slot}`, `// ${item.name} ${slot}\n`);
+    }
+  }
+  put(source, 'system.emulsify.json', JSON.stringify(system));
+  commitFixture(source, 'test: add legacy skin package modules');
+
+  git(source, 'checkout', '-b', 'beside-skin-modules');
+  variant.skins.moduleDirectory = 'skins';
+  for (const { name, path } of variant.skins.items) {
+    for (const slot of slots) {
+      const target = `src/${posix.dirname(slot)}/skins/${name}/${posix.basename(slot)}`;
+      put(source, target, read(source, `${path}/${slot}`));
+      rmSync(join(source, path, slot));
+    }
+  }
+  put(source, 'system.emulsify.json', JSON.stringify(system));
+  commitFixture(source, 'test: move fixture modules beside slots');
+}
 
 after(() => {
   if (fixtures)

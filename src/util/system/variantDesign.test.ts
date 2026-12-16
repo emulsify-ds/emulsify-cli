@@ -158,6 +158,77 @@ describe('variant design validation', () => {
     });
   });
 
+  it('accepts a single skin module directory name', async () => {
+    const input = manifest({
+      ...variant,
+      skins: { ...skins, moduleDirectory: '_skin-modules' },
+    });
+    await expect(validateSystemConfig(input)).resolves.toEqual({
+      valid: true,
+      systemConfig: input,
+    });
+  });
+
+  it.each([
+    '../skins',
+    'skins/nested',
+    'skins\\nested',
+    'C:skins',
+    '.',
+    'skins.',
+    'skins ',
+    '.GiT',
+    'aux.scss',
+    'COM¹',
+  ])('rejects unsafe skin module directory %j', async (moduleDirectory) => {
+    await expect(
+      validateSystemConfig(
+        manifest({ ...variant, skins: { ...skins, moduleDirectory } }),
+      ),
+    ).resolves.toMatchObject({
+      valid: false,
+      errors: [
+        expect.objectContaining({
+          instancePath: '/variants/0/skins/moduleDirectory',
+          message: expect.stringContaining('single portable directory name'),
+        }),
+      ],
+    });
+  });
+
+  it.each([
+    ['nested/classic', 'single portable directory name'],
+    ['classic.', 'single portable directory name'],
+    ['LPT9.json', 'single portable directory name'],
+    ['\ud800', 'single portable directory name'],
+    ['Classic', 'duplicates the name'],
+  ])(
+    'requires a safe and distinct skin name for modules (%j)',
+    async (name, message) => {
+      const extra = { ...skin(name), ...asset('designs/extra') };
+      const input = { ...skins, items: [...skins.items, extra] };
+      await expect(
+        validateSystemConfig(manifest({ ...variant, skins: input })),
+      ).resolves.toMatchObject({ valid: true });
+      await expect(
+        validateSystemConfig(
+          manifest({
+            ...variant,
+            skins: { ...input, moduleDirectory: 'skins' },
+          }),
+        ),
+      ).resolves.toMatchObject({
+        valid: false,
+        errors: [
+          expect.objectContaining({
+            instancePath: '/variants/0/skins/items/3/name',
+            message: expect.stringContaining(message),
+          }),
+        ],
+      });
+    },
+  );
+
   it('accepts a legacy themes manifest and uses canonical install owners', async () => {
     const legacy = { ...base, themes: colorways };
     const input = manifest(legacy);

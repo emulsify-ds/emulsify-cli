@@ -50,7 +50,7 @@ const otherRoot = resolve('other-project');
 const repositoryRoot = resolve('system-cache');
 const configPath = join(projectRoot, 'project.emulsify.json');
 const configContents = '{"project":{}}\n';
-const variant = {
+const variant: EmulsifySystemContext['variantConf'] = {
   platform: 'none',
   components: [],
   structureImplementations: [],
@@ -217,6 +217,70 @@ it('does not report a cancelled installation', async () => {
   const context = await loadDesignContext('add skins');
   await expect(installDesignAssets(context, [], [], {})).resolves.toBe(false);
   expect(logInstallReport).not.toHaveBeenCalled();
+});
+
+it('plans a skin module add only for installed components and structure directories', async () => {
+  const skin = {
+    name: 'plain',
+    label: 'Plain',
+    description: 'Plain skin',
+    path: 'src/skins/plain',
+    destinationPath: 'src/skins/plain',
+    assets: {},
+  };
+  jest.mocked(withEmulsifySystem).mockResolvedValueOnce({
+    ...systemContext,
+    variantConf: {
+      ...variant,
+      skins: { default: 'plain', items: [skin], moduleDirectory: 'skins' },
+      structureImplementations: [
+        { name: 'base', directory: 'src/base' },
+        { name: 'molecules', directory: 'src/components' },
+      ],
+      components: ['card', 'button'].map((name) => ({
+        name,
+        structure: 'molecules',
+      })),
+      directories: [
+        {
+          name: 'base',
+          path: 'src/base',
+          destinationPath: 'src/base',
+          description: '',
+        },
+      ],
+    },
+  });
+  jest.mocked(readInstallLock).mockResolvedValueOnce({
+    repository,
+    checkout,
+    installedOwners: ['component:card', 'directory:base'],
+    files: {},
+  });
+  const context = await loadDesignContext('add skins');
+
+  await installDesignAssets(context, [], ['skin:plain'], {}, [skin]);
+
+  expect(transaction).toHaveBeenCalledWith(
+    expect.objectContaining({
+      items: expect.arrayContaining([
+        expect.objectContaining({
+          owner: 'component:card',
+          skinModules: { directory: 'skins', skins: [skin], only: true },
+        }),
+        expect.objectContaining({
+          owner: 'directory:base',
+          skinModules: {
+            directory: 'skins',
+            skins: [skin],
+            only: true,
+            nested: true,
+          },
+        }),
+      ]),
+    }),
+  );
+  expect(transaction.mock.calls[0][0].items).toHaveLength(2);
 });
 
 it('removes by ownership, refuses modifications and only accepts preserved paths inside the project', async () => {

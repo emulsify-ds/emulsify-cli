@@ -6,6 +6,7 @@ import { markSessionMayHaveChanges, note } from '../lib/session.js';
 import { EMULSIFY_PROJECT_CONFIG_FILE } from '../lib/constants.js';
 import CliError from '../lib/CliError.js';
 import type { InstallComponentHandlerOptions } from '@emulsify-cli/handlers';
+import normalizeRepositoryUrl from '../util/cache/normalizeRepositoryUrl.js';
 import buildComponentDependencyList from '../util/project/buildComponentDependencyList.js';
 import {
   applyComponentNpmInstall,
@@ -22,7 +23,10 @@ import {
   getInstallRepositoryRoot,
   planCachedInstall,
 } from '../util/project/planCachedInstall.js';
-import { runInstallTransaction } from '../util/project/installTransaction.js';
+import {
+  readInstallLock,
+  runInstallTransaction,
+} from '../util/project/installTransaction.js';
 import planProjectConfigWrite from '../util/project/planProjectConfigWrite.js';
 import findFileInCurrentPath from '../util/fs/findFileInCurrentPath.js';
 import { requireInteractiveTerminal, runPrompt } from '../util/prompt/index.js';
@@ -250,11 +254,28 @@ export default async function componentInstall(
     repository,
     checkout,
   );
+  const skins = variantConf.skins?.moduleDirectory
+    ? variantConf.skins
+    : undefined;
+  const lock = skins ? await readInstallLock(projectRoot) : undefined;
+  const installedOwners = new Set(
+    lock &&
+      normalizeRepositoryUrl(lock.repository) ===
+        normalizeRepositoryUrl(repository)
+      ? lock.installedOwners
+      : [],
+  );
   const items = planCachedInstall(
     repositoryRoot,
     projectConfigPath,
     variantConf,
     plan.map(({ name }) => name),
+    [],
+    skins && {
+      skins: skins.items.filter(({ name }) =>
+        installedOwners.has(`skin:${name}`),
+      ),
+    },
   );
   const projectWrites = dryRun
     ? []
@@ -270,6 +291,7 @@ export default async function componentInstall(
     systemName: systemConf.name,
     machineName: emulsifyConfig.project.machineName,
     items,
+    ...(skins ? { expectedLock: lock ?? null } : {}),
     dryRun,
     discardChanges,
     confirmDiscard: (files) => confirmDiscardFiles(files, yes),

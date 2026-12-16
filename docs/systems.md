@@ -137,8 +137,13 @@ emulsify system install compound --all
 For a variant that declares [skins and colorways](#declare-skins-and-colorways),
 `--skin <name>` installs the selected skin, its ancestors, and their assets.
 The manifest's default skin is selected when you omit the flag.
-`--skin none` skips all skin packages. `--colorways <name,name…>` installs the
-selected colorways and their shared files. `--colorways all` is the default, and
+`--skin none` skips all skin packages and modules. When the system declares
+`skins.moduleDirectory`, the CLI installs modules for the selected skin and its
+ancestors alongside installed components and within general directories that
+belong to a declared structure. Installing more components later includes
+modules for the installed skins.
+`--colorways <name,name…>` installs the selected colorways and their shared
+files. `--colorways all` is the default, and
 `--colorways none` skips both the named and shared colorway files. `--themes`
 is a migration alias. Pass just one of the two flags.
 
@@ -273,6 +278,15 @@ system files follow the normal reinstall rules. Edited copies of those files
 stay at their legacy paths. Path migrations preserve edited bytes and leave
 collisions untouched even with `--discard-changes`. Resolve reported
 collisions before retrying.
+
+For a reinstall of the same system, `skins.moduleDirectory` can move a tracked
+module from its legacy package path to the corresponding path beside a slot.
+The CLI uses the new source for unchanged modules and restores missing modules
+that are still selected. An edited module moves with its current contents and
+last installed hash, so later installs continue to protect the edit. Untracked
+packages and modules stay in place. Edited legacy modules without a matching
+incoming file also stay in place. The CLI leaves both paths intact when a move
+collides with an existing destination, even with `--discard-changes`.
 
 Use `--discard-changes` to replace or delete conflicting files on purpose.
 The CLI lists those files for confirmation. Use `--yes` with it to accept all
@@ -569,6 +583,18 @@ Optional `assets.directories` and `assets.files` lists each use `path`
 and `destinationPath`. An optional `extends` names a parent skin from the
 same variant. Inheritance cannot form a cycle.
 
+Optionally set `skins.moduleDirectory` to a single directory name, such as
+`"skins"`, to declare modules beside their Sass slots. For Emulsify Core 5's
+beside-slot lookup, use `"skins"` and group modules by skin name within that
+directory. For example, an Accordion slot can use
+`src/components/accordion/skins/air/_accordion-skin.scss`. General directories
+within a structure can use the same layout, such as
+`src/layout/container/skins/classic/_container-skin.scss` or
+`src/base/skins/air/_base-skin.scss`. The skin package still supplies
+`skin.json`, `lib/`, and `tokens/`. Core checks beside the slot first, then in
+the selected skin's mirrored package path, and repeats the lookup for each
+ancestor. A manifest without `moduleDirectory` uses whole-package installation.
+
 In `colorways`, `files` lists the shared files and `items` lists the named
 colorways. Each item has a name, label, description, and a `files` list.
 The `rebuild` field is the instruction printed after changing installed
@@ -582,6 +608,7 @@ For example, a variant can contain these declarations alongside its
 {
   "skins": {
     "default": "classic",
+    "moduleDirectory": "skins",
     "items": [
       {
         "name": "classic",

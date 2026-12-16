@@ -153,6 +153,10 @@ export interface EmulsifyVariant {
  */
 export interface Skins {
   default: DesignName;
+  /**
+   * Single directory name for skin modules beside each component.
+   */
+  moduleDirectory?: string;
   items: {
     name: DesignName;
     label: string;
