@@ -123,7 +123,7 @@ it('installs component and structural modules only for the selected skins and re
     { ...item('src/components/cta'), skinModules: moduleOptions },
     {
       ...item('src/base', 'src/base', 'directory:base'),
-      skinModules: { ...moduleOptions, nested: true },
+      skinModules: moduleOptions,
     },
   ];
   for (const path of [

@@ -595,6 +595,11 @@ within a structure can use the same layout, such as
 the selected skin's mirrored package path, and repeats the lookup for each
 ancestor. A manifest without `moduleDirectory` uses whole-package installation.
 
+The declared directory name applies at every depth inside a component or
+structure directory. When a parent and a nested component both install a
+module, the lock records both owners under the selected skin. Removing the
+skin removes that module even when the parent remains installed.
+
 In `colorways`, `files` lists the shared files and `items` lists the named
 colorways. Each item has a name, label, description, and a `files` list.
 The `rebuild` field is the instruction printed after changing installed

@@ -43,13 +43,13 @@ it('plans structure files and selected modules, including module-only updates to
     items.map(({ owner, skinModules }) => [
       owner,
       skinModules?.only,
-      skinModules?.nested,
+      skinModules?.directory,
     ]),
   ).toEqual([
-    ['component:card', false, undefined],
-    ['directory:base', false, true],
+    ['component:card', false, 'skins'],
+    ['directory:base', false, 'skins'],
     ['directory:assets', undefined, undefined],
-    ['component:tabs', true, undefined],
+    ['component:tabs', true, 'skins'],
   ]);
   expect(items.flatMap(getInstallItemOwners)).toEqual([
     'component:card',

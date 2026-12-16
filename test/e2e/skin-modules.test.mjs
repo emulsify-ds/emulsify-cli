@@ -18,8 +18,14 @@ const slots = [
   ['components/slider', '_slider-skin.scss', 'component:slider'],
   ['layout/container', '_container-skin.scss', 'directory:layout'],
   ['base', '_base-skin.scss', 'directory:base'],
+  [
+    'components/accordion/item',
+    '_item-skin.scss',
+    'component:accordion',
+    'component:accordion/item',
+  ],
 ];
-const [accordion, slider, , base] = slots;
+const [accordion, slider, , base, item] = slots;
 const lockPath = 'emulsify.lock.json';
 const beside = (skin, [folder, file]) => `src/${folder}/skins/${skin}/${file}`;
 const legacy = (skin, [folder, file]) => `src/skins/${skin}/${folder}/${file}`;
@@ -40,12 +46,13 @@ test('full install and skin add/remove manage only the selected modules beside e
   assert.equal(config(root).system.skin, 'linen');
   const installedFiles = lock(root).files;
   for (const slot of slots) {
-    const [folder, file, scope] = slot;
+    const [folder, file, ...scopes] = slot;
     const path = beside('linen', slot);
     assert.equal(read(root, path), `// linen ${folder}/${file}\n`);
-    assert.deepEqual(installedFiles[path].owners, [
-      `skin-module:linen:${scope}`,
-    ]);
+    assert.deepEqual(
+      installedFiles[path].owners,
+      scopes.map((scope) => `skin-module:linen:${scope}`),
+    );
     assert.equal(exists(root, beside('silk', slot)), false);
     assert.equal(exists(root, beside('velvet', slot)), false);
     assert.equal(exists(root, legacy('linen', slot)), false);
@@ -97,6 +104,9 @@ test('structure-only and sparse installs add modules with the installed skin cha
   for (const name of ['linen', 'silk']) {
     assert.equal(exists(root, packagePath(name, 'skin.json')), true);
     assert.equal(exists(root, beside(name, accordion)), true);
+    assert.deepEqual(lock(root).files[beside(name, item)].owners, [
+      `skin-module:${name}:component:accordion`,
+    ]);
     assert.equal(exists(root, beside(name, base)), true);
     assert.equal(exists(root, beside(name, slider)), false);
   }
