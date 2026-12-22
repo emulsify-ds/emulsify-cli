@@ -2,7 +2,6 @@ name: CI
 
 on:
   pull_request:
-    branches: [develop, main]
   push:
     branches: [develop, main]
 
@@ -56,8 +55,12 @@ jobs:
           cache: npm
       - name: Install
         run: npm ci
+      - name: Check formatting
+        run: npm run format:check
       - name: Build
         run: npm run build
+      - name: Check generated schema types
+        run: git diff --exit-code -- src/types
       - name: Verify package contents
         run: npm run pack:dry-run
       - name: Smoke test packed install

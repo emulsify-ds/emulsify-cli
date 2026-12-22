@@ -4,7 +4,9 @@ Emulsify CLI is a TypeScript project that builds to the `dist` directory and pub
 
 ## Setup
 
-Use the Node.js version in `.nvmrc`, which should satisfy the package requirement of Node.js 24 or newer.
+Use the Node.js version in `.nvmrc`. Emulsify CLI requires Node.js 24 or newer.
+`npm run build` and `npm run test:unit` stop with an upgrade message on older
+Node.js versions.
 
 ```bash
 nvm use
@@ -46,7 +48,8 @@ emulsify --help
 | `npm run smoke:pack`         | Pack the real tarball, install it in a clean temporary project, and run the installed CLI.         |
 | `npm run watch`              | Rebuild when files in `src` change.                                                                |
 | `npm run watch-ts`           | Recompile TypeScript when files in `src` change.                                                   |
-| `npm run format`             | Run Prettier on source TypeScript and JavaScript files.                                            |
+| `npm run format`             | Format `.js`, `.cjs`, `.mjs`, and `.ts` files throughout the repository with Prettier.              |
+| `npm run format:check`       | Report Prettier formatting issues in the same files.                                              |
 | `npm run husky:commit-msg`   | Validate a commit message with the repository's conventional commitlint rules.                     |
 | `npm run husky:pre-commit`   | Run the repository's lint-staged pre-commit checks.                                                |
 | `npm run husky:pre-push`     | Run the complete test suite before pushing.                                                        |
@@ -55,10 +58,11 @@ emulsify --help
 | `npm run test:unit`          | Run the Jest unit suite with coverage.                                                             |
 | `npm run test:release`       | Run the release-calculation integration tests with Node's test runner.                             |
 | `npm run type`               | Run TypeScript checking without emitting files.                                                    |
+| `npm run verify`             | Check formatting and types, run the full test suite including its build, and verify the package. |
 | `npm run twatch`             | Run Jest without coverage in watch mode.                                                           |
 | `npm run version:develop`    | Update package metadata from the complete unreleased conventional-commit history.                  |
 | `npm run release:analyze`    | Verify the predicted release without invoking publishing plugins.                                  |
-| `npm run release:verify`     | Run every build, test, package, smoke, and release-analysis gate used before publication.          |
+| `npm run release:verify`     | Run local verification and analyze the predicted release before publication.                      |
 | `npm run semantic-release`   | Publish through semantic-release; use `-- --dry-run` unless publication is explicitly intended.    |
 | `npm run prepare`            | Install this repository's Husky Git hooks after installing dependencies.                           |
 
@@ -102,15 +106,11 @@ Run this after changing files in `src/schemas`.
 
 ## Local Verification
 
-Before opening a PR, run:
+Run these checks before opening a pull request.
 
 ```bash
 npm ci
-npm run build
-npm run type
-npm run test
-npm run pack:dry-run
-npm run smoke:pack
+npm run verify
 ```
 
 The package checks verify npm's actual file list, create the tarball, and install

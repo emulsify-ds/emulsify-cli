@@ -16,13 +16,9 @@
 
 ## Verification
 
-<!-- Check the commands you ran. Explain any omitted step below. -->
+<!-- Explain any omitted check below. -->
 
-- [ ] `npm run build`
-- [ ] `npm run type`
-- [ ] `npm test`
-- [ ] `npm run pack:dry-run`
-- [ ] `npm run smoke:pack`
+- [ ] `npm run verify`
 
 <!-- Add manual checks or explain why a command was not applicable. -->
 
