@@ -15,6 +15,10 @@ Open normal feature, fix, test, and documentation pull requests against
 `develop`. The `main` branch is the trusted publication branch; a merge to
 `main` can publish the exact merged commit after its release gates pass.
 
+A larger release can collect its work on a release branch that has its own open
+pull request into `develop`. Open changes for that release against the release
+branch, and squash merge them with a conventional title.
+
 Report suspected vulnerabilities through the private channel in
 [SECURITY.md](./SECURITY.md), not through a public issue.
 
