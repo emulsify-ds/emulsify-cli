@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
+  addStorybookStructureCheckouts,
   config,
   createProject,
   installSystem,
@@ -106,4 +107,58 @@ test('detach and reinstall keep settings and skins edited by the project', () =>
     assert.equal(read(root, path), custom[index]);
   assert.equal(read(root, 'emulsify.lock.json'), previousLock);
   assert.equal(config(root).system.skin, 'linen');
+});
+
+test('installs and upgrades Storybook structure settings without unknown-config warnings', () => {
+  const globs = ['components.json', 'guides/**/*.mdx'];
+  const upgradedGlobs = [
+    'components.summary.json',
+    'reference/**/*.stories.js',
+  ];
+  addStorybookStructureCheckouts(globs, upgradedGlobs);
+  const root = writeProjectConfig('storybook-structures');
+  const storybook = { registerDrupalTwigFilters: false };
+  const flags = ['--skin', 'none', '--colorways', 'none'];
+  const configPath = 'project.emulsify.json';
+  put(root, configPath, JSON.stringify({ ...config(root), storybook }));
+  const assertInstalledRoots = (patterns) => {
+    assert.deepEqual(config(root).variant.structureImplementations, [
+      {
+        name: 'components',
+        directory: './src/components/',
+        storybook: patterns,
+      },
+      { name: 'examples', directory: './src/storybook/', storybook: true },
+    ]);
+  };
+
+  const installed = installSystem(root, flags, 0, 'storybook-structures');
+  assert.doesNotMatch(
+    installed,
+    /uses configuration this version of Emulsify CLI does not understand/,
+  );
+  assertInstalledRoots(globs);
+  const beforeUpgrade = config(root);
+  assert.deepEqual(beforeUpgrade.storybook, storybook);
+  beforeUpgrade.variant.structureImplementations[0].storybook = [
+    'local/**/*.mdx',
+  ];
+  put(root, configPath, JSON.stringify(beforeUpgrade));
+
+  run(root, ['system', 'detach', '--yes']);
+  assert.equal(config(root).variant, undefined);
+  const upgraded = installSystem(
+    root,
+    flags,
+    0,
+    'storybook-structures-upgrade',
+  );
+  assert.doesNotMatch(
+    upgraded,
+    /uses configuration this version of Emulsify CLI does not understand/,
+  );
+  assertInstalledRoots(upgradedGlobs);
+  assert.deepEqual(config(root).storybook, storybook);
+  assert.equal(config(root).system.repository, beforeUpgrade.system.repository);
+  assert.equal(config(root).system.checkout, 'storybook-structures-upgrade');
 });
