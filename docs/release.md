@@ -29,24 +29,27 @@ workflow instead if unattended validation is required.
 
 ## Required Validation
 
-The read-only CI workflow runs for pull requests targeting `develop` or `main`
-and for pushes to either branch. Its unit-test matrix runs on Ubuntu, macOS,
-and Windows, with a 15-minute timeout for each operating system. Every matrix
-job installs from the lockfile and runs:
+The read-only CI workflow runs for every pull request and for pushes to
+`develop` and `main`. The Ubuntu, macOS, and Windows unit-test jobs install
+from the lockfile and each have a 15-minute timeout.
 
 ```bash
 npm ci
 npm run build
 npm run type
-npm run test
+npm run test:unit
+npm run test:release
+npm run test:e2e
 ```
 
-The Ubuntu-only package job installs from the lockfile, builds the package, and
-runs the OS-independent package checks:
+The Ubuntu-only package job checks formatting before building. It verifies
+that the generated types match the committed files before the package checks.
 
 ```bash
 npm ci
+npm run format:check
 npm run build
+git diff --exit-code -- src/types
 npm run pack:dry-run
 npm run smoke:pack
 ```
@@ -131,8 +134,8 @@ The `Publish` workflow runs only for a push to `main` and uses two jobs:
 
 1. `Validate Main Commit` checks out the event's exact `github.sha`, receives
    only read permission, and runs `npm run release:verify`. That aggregate runs
-   the build, typecheck, all tests, package-content assertions, installed
-   tarball smoke test, and safe release analysis.
+   formatting checks, the build, typecheck, all tests, package-content
+   assertions, the installed tarball smoke test, and safe release analysis.
 2. `Publish Package` waits for that exact-SHA validation. It alone receives
    release permissions and credentials, checks out the same SHA, rebuilds
    `dist`, and refuses to continue unless `origin/main` still points to the
