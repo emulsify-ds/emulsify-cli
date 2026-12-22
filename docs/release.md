@@ -57,8 +57,9 @@ npm run smoke:pack
 `npm run test` includes both the Jest suite and the release-automation
 regression tests. `pack:dry-run` asserts npm's structured package manifest.
 `smoke:pack` creates the real tarball, installs it with its declared runtime
-dependencies in a clean temporary project, and runs `emulsify --help` and
-`emulsify --version`.
+dependencies in a clean temporary project, and runs `emulsify --help`,
+`emulsify --version`, and `emulsify system create` in both dry-run and scaffold
+modes.
 
 Repository branch protection should require `CI / Unit (ubuntu-latest)`,
 `CI / Unit (macos-latest)`, `CI / Unit (windows-latest)`, and `CI / Package`.
