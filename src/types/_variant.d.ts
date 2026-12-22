@@ -40,6 +40,10 @@ export type StructureImplementations = {
    * Relative path to the folder that will hold all of the assets, components, and files related to the structure
    */
   directory: string;
+  /**
+   * Marks a whole structure root or files matching root-relative globs as Storybook-only.
+   */
+  storybook?: boolean | string[];
   [k: string]: unknown;
 }[];
 /**

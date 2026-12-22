@@ -47,6 +47,13 @@
           "directory": {
             "type": "string",
             "description": "Relative path to the folder that will hold all of the assets, components, and files related to the structure"
+          },
+          "storybook": {
+            "description": "Marks a whole structure root or files matching root-relative globs as Storybook-only.",
+            "anyOf": [
+              { "type": "boolean" },
+              { "type": "array", "items": { "type": "string" } }
+            ]
           }
         },
         "required": ["name", "directory"]

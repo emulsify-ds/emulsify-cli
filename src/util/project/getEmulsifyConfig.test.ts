@@ -99,6 +99,44 @@ describe('getEmulsifyConfig', () => {
     await expect(getEmulsifyConfig()).resolves.toEqual(storybookConfig);
   });
 
+  it('accepts Storybook-only project roots and root-relative glob lists', async () => {
+    const config = {
+      ...projectConfig,
+      variant: {
+        platform: 'drupal',
+        structureImplementations: [
+          { name: 'examples', directory: 'src/examples', storybook: true },
+          {
+            name: 'components',
+            directory: 'src/components',
+            storybook: ['components.json'],
+          },
+        ],
+      },
+    };
+    loadJsonFileMock.mockResolvedValueOnce(config);
+    await expect(getEmulsifyConfig()).resolves.toEqual(config);
+  });
+
+  it('names the project root with an invalid Storybook-only glob list', async () => {
+    loadJsonFileMock.mockResolvedValueOnce({
+      ...projectConfig,
+      variant: {
+        platform: 'drupal',
+        structureImplementations: [
+          {
+            name: 'components',
+            directory: 'src/components',
+            storybook: ['components.json', false],
+          },
+        ],
+      },
+    });
+    await expect(getEmulsifyConfig()).rejects.toThrow(
+      'The "storybook" value for structure root "components" must be a boolean or an array of strings.',
+    );
+  });
+
   it('rejects an unknown top-level key even with valid Storybook settings', async () => {
     loadJsonFileMock.mockResolvedValueOnce({
       ...projectConfig,

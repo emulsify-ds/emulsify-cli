@@ -6,6 +6,7 @@ import { posix } from 'node:path';
 import { lt, valid } from 'semver';
 import CliError from '../../lib/CliError.js';
 import log from '../../lib/log.js';
+import describeStructureRootErrors from '../describeStructureRootErrors.js';
 import { getSkinChain } from './variantDesign.js';
 
 const upgradeCommand = 'npm i -g @emulsify/cli@latest';
@@ -390,5 +391,10 @@ export default async function validateSystemConfig(
     return { valid: true, systemConfig };
   }
 
-  return { valid: false, errors: validate.errors };
+  return {
+    valid: false,
+    errors:
+      validate.errors &&
+      describeStructureRootErrors(validate.errors, systemConfig),
+  };
 }
