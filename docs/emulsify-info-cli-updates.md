@@ -20,15 +20,26 @@ npm install -g @emulsify/cli
 
 ## Commands
 
-| Command                             | Alias                         | Description                                                       |
-| ----------------------------------- | ----------------------------- | ----------------------------------------------------------------- |
-| `emulsify init [name] [path]`       |                               | Initializes an Emulsify project from a starter.                   |
-| `emulsify audit [...args]`          |                               | Runs the project-installed Emulsify Core audit.                   |
-| `emulsify system list`              | `emulsify system ls`          | Lists built-in systems available for installation.                |
-| `emulsify system install [name]`    |                               | Installs a system in the current Emulsify project.                |
-| `emulsify component list`           | `emulsify component ls`       | Lists components available from the installed system and variant. |
-| `emulsify component install [name]` | `emulsify component i [name]` | Installs one component from the installed system and variant.     |
-| `emulsify component create [name]`  | `emulsify component c [name]` | Creates a local component in the current Emulsify project.        |
+| Command                                     | Alias                         | Description                                                       |
+| ------------------------------------------- | ----------------------------- | ----------------------------------------------------------------- |
+| `emulsify init [name] [path]`               |                               | Initializes an Emulsify project from a starter.                   |
+| `emulsify audit [...args]`                  |                               | Runs the project-installed Emulsify Core audit.                   |
+| `emulsify system list`                      | `emulsify system ls`          | Lists built-in systems available for installation.                |
+| `emulsify system install [name]`            |                               | Installs a system in the current Emulsify project.                |
+| `emulsify system create [name]`             |                               | Creates a standalone component-system repository.                 |
+| `emulsify system detach`                    |                               | Detaches the system and keeps project components.                 |
+| `emulsify skin list`                        |                               | Lists installed and available skins.                              |
+| `emulsify skin use <name>`                  |                               | Switches to an installed skin, or to `none`.                      |
+| `emulsify skin add <name>`                  |                               | Installs a skin, its ancestors, and its assets.                   |
+| `emulsify skin remove <name>`               |                               | Removes an inactive, unmodified skin.                             |
+| `emulsify colorway list`                    | `emulsify theme list`         | Lists installed, available, and project-managed colorways.        |
+| `emulsify colorway add <name...>`           | `emulsify theme add`          | Installs one or more colorways.                                   |
+| `emulsify colorway remove [name...]`        | `emulsify theme remove`       | Removes unmodified colorways.                                     |
+| `emulsify component list`                   | `emulsify component ls`       | Lists components available from the installed system and variant. |
+| `emulsify component install [name]`         | `emulsify component i [name]` | Installs one component from the installed system and variant.     |
+| `emulsify component create [name]`          | `emulsify component c [name]` | Creates a local component in the current Emulsify project.        |
+| `emulsify component eject-templates [type]` |                               | Writes editable built-in templates into the current project.      |
+| `emulsify cache clear`                      |                               | Clears locally cached system repositories.                        |
 
 Run `emulsify <command> --help` for current options.
 
