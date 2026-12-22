@@ -540,6 +540,26 @@ Each variant used by the CLI must include:
 | `colorways`                | No       | Optional colorways, shared files, and a rebuild instruction. |
 | `themes`                   | No       | Legacy alias for `colorways`. Use just one per variant.      |
 
+A `structureImplementations` entry can include an optional `storybook` key.
+Emulsify Core uses it to mark Storybook-only files within that structure root.
+
+```json
+{
+  "name": "components",
+  "directory": "src/components",
+  "storybook": ["**/demos/**"]
+}
+```
+
+Use `true` for the entire root or an array of string globs for selected files.
+Globs are relative to the entry's `directory` and can match zero files. Use
+`false`, `[]`, or omit the key to rely on Core's built-in rules.
+[Core's structure root configuration](https://github.com/emulsify-ds/emulsify-core/blob/codex/release-5.0.0/docs/project-structure.md#variantstructureimplementations)
+
+The CLI copies the value to the corresponding `variant.structureImplementations`
+entry in `project.emulsify.json` on install and reinstall. If the value is
+invalid, the CLI reports the structure root by name.
+
 Each item in a variant's `components` array supports these fields.
 
 | Field             | Required | Purpose                                                           |

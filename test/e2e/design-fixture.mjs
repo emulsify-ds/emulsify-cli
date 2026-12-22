@@ -212,6 +212,28 @@ before(() => {
   repository = pathToFileURL(source).href;
 });
 
+export function addStorybookStructureCheckouts(globs, upgradedGlobs) {
+  const source = fileURLToPath(repository);
+  git(source, 'checkout', '-b', 'storybook-structures', 'main');
+  const system = JSON.parse(read(source, 'system.emulsify.json'));
+  const [variant] = system.variants;
+  system.structure.push({
+    name: 'examples',
+    description: 'Storybook examples',
+  });
+  variant.structureImplementations = [
+    { name: 'components', directory: './src/components/', storybook: globs },
+    { name: 'examples', directory: './src/storybook/', storybook: true },
+  ];
+  put(source, 'system.emulsify.json', JSON.stringify(system));
+  commitFixture(source, 'test: declare Storybook structure roots');
+
+  git(source, 'checkout', '-b', 'storybook-structures-upgrade');
+  variant.structureImplementations[0].storybook = upgradedGlobs;
+  put(source, 'system.emulsify.json', JSON.stringify(system));
+  commitFixture(source, 'test: revise Storybook structure globs');
+}
+
 export function addSkinModuleCheckouts() {
   const source = fileURLToPath(repository);
   git(source, 'checkout', '-b', 'legacy-skin-modules', 'main');

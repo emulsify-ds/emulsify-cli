@@ -47,6 +47,67 @@ describe('validateSystemConfig', () => {
     });
   });
 
+  it.each<{ storybook: boolean | string[] }>([
+    { storybook: true },
+    { storybook: false },
+    { storybook: [] },
+    { storybook: ['components.json', '**/demos/**', 'unmatched/**'] },
+  ])(
+    'accepts structure-root settings %j without warning',
+    async ({ storybook }) => {
+      const [variant] = validSystem.variants;
+      const system = {
+        ...validSystem,
+        variants: [
+          {
+            ...variant,
+            structureImplementations: [
+              { ...variant.structureImplementations[0], storybook },
+            ],
+          },
+        ],
+      };
+      await expect(validateSystemConfig(system)).resolves.toEqual({
+        valid: true,
+        systemConfig: system,
+      });
+      expect(log).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { storybook: 'true' },
+    { storybook: 1 },
+    { storybook: null },
+    { storybook: { enabled: true } },
+    { storybook: ['**/demos/**', 42] },
+  ])('names the structure root when rejecting %j', async ({ storybook }) => {
+    const [variant] = validSystem.variants;
+    const result = await validateSystemConfig({
+      ...validSystem,
+      variants: [
+        {
+          ...variant,
+          structureImplementations: [
+            ...variant.structureImplementations,
+            { name: 'examples', directory: 'src/examples', storybook },
+          ],
+        },
+      ],
+    });
+    expect(result).toEqual({
+      valid: false,
+      errors: expect.arrayContaining([
+        expect.objectContaining({
+          instancePath: '/variants/0/structureImplementations/1/storybook',
+          message:
+            'The "storybook" value for structure root "examples" must be a boolean or an array of strings.',
+        }),
+      ]),
+    });
+    expect(log).not.toHaveBeenCalled();
+  });
+
   it('accepts unknown properties and warns once with their locations', async () => {
     const [variant] = validSystem.variants;
     const system = {
