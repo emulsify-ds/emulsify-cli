@@ -24,6 +24,17 @@ emulsify
 emulsify --help
 ```
 
+## What's New in 2.6
+
+- Choose a skin and colorways during `system install` with `--skin` and
+  `--colorways`. Use `emulsify skin` to switch or manage installed skins and
+  `emulsify colorway` to list, add, or remove colorways. [System install options](./docs/systems.md#choose-skins-and-colorways)
+- `emulsify theme` and `--themes` remain migration aliases for `emulsify colorway`
+  and `--colorways`. [Colorway commands](./docs/cli-reference.md#colorway-list)
+- System and component reinstalls preserve edits and restore missing files that
+  still belong to the installation. Commit `emulsify.lock.json` alongside
+  `project.emulsify.json`. [Install lock](./docs/configuration.md#install-lock)
+
 ## Quick Start
 
 Create a Drupal starter project, install a system, and add components:
@@ -127,8 +138,8 @@ emulsify component eject-templates --all
 emulsify system detach --yes
 ```
 
-For component installation, provide either a component name or `--all`, and use
-`--force` when an existing destination should be replaced. Use `--skip-npm` with
+For component installation, provide either a component name or `--all`. Use
+`--force` to reinstall without the destination prompt. Use `--skip-npm` with
 `component install` or `system install` to report the
 [npm packages](./docs/components.md#npm-packages) and install them later.
 For component creation, provide the positional name plus `--type` and

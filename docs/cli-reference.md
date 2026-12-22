@@ -6,7 +6,10 @@ Emulsify CLI installs as the `emulsify` binary.
 emulsify
 emulsify --help
 emulsify <command> --help
+emulsify --version
 ```
+
+Use `-h` for `--help` or `-V` for `--version`.
 
 The examples below reflect the command definitions in `src/index.ts` and the generated help from the built `dist/index.js` entry point.
 
@@ -15,7 +18,7 @@ The examples below reflect the command definitions in `src/index.ts` and the gen
 | Command                                     | Alias                         | Description                                                      |
 | ------------------------------------------- | ----------------------------- | ---------------------------------------------------------------- |
 | `emulsify init [name] [path]`               |                               | Initialize an Emulsify project from a starter.                   |
-| `emulsify audit [...args]`                  |                               | Run the project-installed Emulsify Core audit.                   |
+| `emulsify audit [args...]`                  |                               | Run the project-installed Emulsify Core audit.                   |
 | `emulsify system list`                      | `emulsify system ls`          | List built-in systems available for installation.                |
 | `emulsify system create [name]`             |                               | Create a standalone, distributable component system.             |
 | `emulsify system install [name]`            |                               | Install a system in the current Emulsify project.                |
@@ -44,7 +47,7 @@ Options:
 | `-m, --machineName <machineName>`    | Machine-friendly project folder and config name. If omitted, the CLI derives it from the project name. Drupal machine names use underscores. |
 | `-s, --starter <repository>`         | Starter Git repository to clone.                                                                                                             |
 | `-c, --checkout <commit/branch/tag>` | Starter commit, branch, or tag to check out after clone.                                                                                     |
-| `-p, --platform <platform>`          | Platform to use when auto-detection is unavailable or should be overridden. Built-in platforms are `drupal`, `wordpress`, and `none`.        |
+| `-p, --platform <none\|drupal\|wordpress>` | Platform to use when auto-detection is unavailable or should be overridden.                                                              |
 | `-y, --yes`                          | Accept default values for missing init options without prompting.                                                                            |
 
 When `--platform` is not provided and the platform cannot be detected, interactive terminals prompt with `drupal`, `wordpress`, and `none`.
@@ -69,7 +72,7 @@ emulsify init "My Project" ./projects --starter https://github.com/emulsify-ds/e
 ## `audit`
 
 ```bash
-emulsify audit [...args]
+emulsify audit [args...]
 ```
 
 This command is a convenience façade for the `emulsify-audit` executable
@@ -236,7 +239,8 @@ also shows its total component count and how many are essential.
 
 The scope picker offers:
 
-- `Essentials only` — install only components marked `required: true`.
+- `Essentials only` — install components marked `required: true` and their
+  declared dependencies.
 - `Everything` — install every component in the selected component set.
 
 Both choices include their component counts. The review shows the selected
@@ -284,8 +288,9 @@ Options:
 | `-c, --checkout <commit/branch/tag>` | Checkout to use. This is required when `--repository` is used.                                                                                   |
 | `--variant <platform-expression>`    | Install the variant whose platform expression exactly matches this value. Quote compound expressions at the shell.                               |
 | `-a, --all`                          | Install every component in the selected variant. The default scope is required components and their component dependencies.                     |
-| `--skin <name\|none>`                | Install a skin and what it extends, or use `none` to skip all skins. Defaults to the variant's skin. |
+| `--skin <name\|none>`                | Install a skin and its ancestors, or use `none` to skip all skins. Defaults to the variant's default skin. |
 | `--colorways <all\|none\|names>`      | Install all colorways, skip them, or name a comma-separated selection. Defaults to `all`. |
+| `--themes <all\|none\|names>`         | Legacy alias for `--colorways`. Pass only one of these two options. |
 | `--discard-changes`                  | List conflicting project files and confirm replacing or deleting them. |
 | `-y, --yes`                          | Accept the final guided review, npm package additions, and any explicit discard confirmation without prompting. |
 | `--skip-npm`                         | Report the selected components' npm packages and print an install command for later.                                                              |
@@ -332,9 +337,9 @@ Project configuration uses only concrete `project.platform` values: `drupal`, `w
 
 Pass `--variant` to choose an exact variant platform expression instead of automatic compatibility selection. Quote a shared expression at the shell, for example `--variant "drupal || wordpress"`.
 
-Pass `--skin` or `--colorways` only if the selected variant declares that
-choice. The legacy flag `--themes` remains an alias during migration. Use one
-flag per install. Reinstalling after detach uses the
+Use each design flag with a variant that declares its corresponding choice.
+You can combine `--skin` with a colorway selection. For colorways, pass either
+`--colorways` or its legacy alias `--themes`. Reinstalling after detach uses the
 [`emulsify.lock.json` install lock](./configuration.md#install-lock) to
 preserve project edits and restore missing files. When the system supplies
 rebuild instructions for an installed colorway, the CLI prints them for you
@@ -400,9 +405,11 @@ emulsify skin use none
 
 ## `skin add`
 
-Install a named system skin, its ancestors, and their assets. Activate it
+Install a named system skin, its ancestors, and their assets. For systems that
+place skin modules beside slots, this also installs the modules for components
+and structure directories already installed from the system. Activate it
 separately with `skin use`. Reinstalling keeps project edits unless you use
-`--discard-changes` and confirm the listed files. `--yes` accepts that
+`--discard-changes` and confirm the listed files. `-y, --yes` accepts that
 confirmation without prompting.
 
 ```bash
@@ -411,10 +418,11 @@ emulsify skin add air
 
 ## `skin remove`
 
-Remove a system-installed skin and its unshared assets. The command refuses
-to remove the active skin, a skin required by another installed skin, or
-an installation with changed or project-created files. It lists the files
-that prevent removal.
+Remove a system-installed skin, its modules, and its unshared assets. The
+command refuses to remove the active skin, a skin required by another installed
+skin, edited installed files, or project-created files in the skin package or
+its declared asset paths. It lists the files that prevent removal. Untracked
+files beside skin slots stay in place.
 
 ```bash
 emulsify skin use none
@@ -435,7 +443,7 @@ emulsify colorway list
 
 Install one or more named system colorways and their shared files. Reinstalling
 keeps project edits unless you use `--discard-changes` and confirm the listed
-files. `--yes` accepts that confirmation without prompting. Run the rebuild
+files. `-y, --yes` accepts that confirmation without prompting. Run the rebuild
 instruction the CLI prints to update the project.
 
 ```bash
