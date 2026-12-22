@@ -47,6 +47,13 @@
           "directory": {
             "type": "string",
             "description": "Relative path to the folder that will hold all of the assets, components, and files related to the structure"
+          },
+          "storybook": {
+            "description": "Marks a whole structure root or files matching root-relative globs as Storybook-only.",
+            "anyOf": [
+              { "type": "boolean" },
+              { "type": "array", "items": { "type": "string" } }
+            ]
           }
         },
         "required": ["name", "directory"]
@@ -144,6 +151,111 @@
         },
         "required": ["name", "path", "destinationPath"]
       }
+    },
+    "designName": {
+      "type": "string",
+      "pattern": "^[^\\s,]+$",
+      "description": "A name that can be passed as one selection in the CLI."
+    },
+    "designPath": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Relative path within the system repository or project root."
+    },
+    "designAsset": {
+      "type": "object",
+      "properties": {
+        "path": { "$ref": "#/definitions/designPath" },
+        "destinationPath": { "$ref": "#/definitions/designPath" }
+      },
+      "required": ["path", "destinationPath"]
+    },
+    "designAssets": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/designAsset" }
+    },
+    "colorwayFiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": { "$ref": "#/definitions/designPath" },
+          "destinationPath": { "$ref": "#/definitions/designPath" },
+          "legacyDestinationPath": {
+            "$ref": "#/definitions/designPath",
+            "description": "Previous project-relative destination of this file."
+          }
+        },
+        "required": ["path", "destinationPath"]
+      }
+    },
+    "skins": {
+      "type": "object",
+      "description": "Installable skins and the default skin for this variant.",
+      "properties": {
+        "default": { "$ref": "#/definitions/designName" },
+        "moduleDirectory": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Single directory name for skin modules beside each component."
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "$ref": "#/definitions/designName" },
+              "label": { "type": "string", "minLength": 1 },
+              "description": { "type": "string" },
+              "extends": { "$ref": "#/definitions/designName" },
+              "path": { "$ref": "#/definitions/designPath" },
+              "destinationPath": { "$ref": "#/definitions/designPath" },
+              "assets": {
+                "type": "object",
+                "properties": {
+                  "directories": { "$ref": "#/definitions/designAssets" },
+                  "files": { "$ref": "#/definitions/designAssets" }
+                }
+              }
+            },
+            "required": [
+              "name",
+              "label",
+              "description",
+              "path",
+              "destinationPath",
+              "assets"
+            ]
+          }
+        }
+      },
+      "required": ["default", "items"]
+    },
+    "colorways": {
+      "type": "object",
+      "description": "Installable colorways, shared colorway files, and a rebuild reminder.",
+      "properties": {
+        "files": { "$ref": "#/definitions/colorwayFiles" },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "$ref": "#/definitions/designName" },
+              "label": { "type": "string", "minLength": 1 },
+              "description": { "type": "string" },
+              "files": { "$ref": "#/definitions/colorwayFiles" }
+            },
+            "required": ["name", "label", "description", "files"]
+          }
+        },
+        "rebuild": {
+          "type": "string",
+          "pattern": "^[^\\r\\n]+$",
+          "description": "A line to print after changing installed colorways."
+        }
+      },
+      "required": ["files", "items", "rebuild"]
     }
   },
   "properties": {
@@ -161,6 +273,15 @@
     },
     "files": {
       "$ref": "#/definitions/files"
+    },
+    "skins": {
+      "$ref": "#/definitions/skins"
+    },
+    "colorways": {
+      "$ref": "#/definitions/colorways"
+    },
+    "themes": {
+      "$ref": "#/definitions/colorways"
     }
   },
   "required": [

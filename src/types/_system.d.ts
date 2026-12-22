@@ -17,6 +17,10 @@ export type StructureImplementations = {
    * Relative path to the folder that will hold all of the assets, components, and files related to the structure
    */
   directory: string;
+  /**
+   * Marks a whole structure root or files matching root-relative globs as Storybook-only.
+   */
+  storybook?: boolean | string[];
   [k: string]: unknown;
 }[];
 /**
@@ -95,6 +99,22 @@ export type Files = {
   description?: string;
   [k: string]: unknown;
 }[];
+export type DesignAssets = DesignAsset[];
+export type ColorwayFiles = {
+  /**
+   * Relative path within the system repository or project root.
+   */
+  path: string;
+  /**
+   * Relative path within the system repository or project root.
+   */
+  destinationPath: string;
+  /**
+   * Relative path within the system repository or project root.
+   */
+  legacyDestinationPath?: string;
+  [k: string]: unknown;
+}[];
 
 export interface EmulsifySystem {
   /**
@@ -153,7 +173,82 @@ export interface EmulsifySystem {
     components: Components;
     directories?: Directories;
     files?: Files;
+    skins?: Skins;
+    colorways?: Colorways;
+    themes?: Colorways;
     [k: string]: unknown;
   }[];
+  [k: string]: unknown;
+}
+/**
+ * Installable skins and the default skin for this variant.
+ */
+export interface Skins {
+  /**
+   * A name that can be passed as one selection in the CLI.
+   */
+  default: string;
+  /**
+   * Single directory name for skin modules beside each component.
+   */
+  moduleDirectory?: string;
+  items: {
+    /**
+     * A name that can be passed as one selection in the CLI.
+     */
+    name: string;
+    label: string;
+    description: string;
+    /**
+     * A name that can be passed as one selection in the CLI.
+     */
+    extends?: string;
+    /**
+     * Relative path within the system repository or project root.
+     */
+    path: string;
+    /**
+     * Relative path within the system repository or project root.
+     */
+    destinationPath: string;
+    assets: {
+      directories?: DesignAssets;
+      files?: DesignAssets;
+      [k: string]: unknown;
+    };
+    [k: string]: unknown;
+  }[];
+  [k: string]: unknown;
+}
+export interface DesignAsset {
+  /**
+   * Relative path within the system repository or project root.
+   */
+  path: string;
+  /**
+   * Relative path within the system repository or project root.
+   */
+  destinationPath: string;
+  [k: string]: unknown;
+}
+/**
+ * Installable colorways, shared colorway files, and a rebuild reminder.
+ */
+export interface Colorways {
+  files: ColorwayFiles;
+  items: {
+    /**
+     * A name that can be passed as one selection in the CLI.
+     */
+    name: string;
+    label: string;
+    description: string;
+    files: ColorwayFiles;
+    [k: string]: unknown;
+  }[];
+  /**
+   * A line to print after changing installed colorways.
+   */
+  rebuild: string;
   [k: string]: unknown;
 }

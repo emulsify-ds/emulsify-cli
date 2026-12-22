@@ -1,4 +1,4 @@
-Emulsify CLI {{version}}
+Emulsify CLI 2.5.1
 
 Build and use component systems in Drupal, WordPress, or standalone front ends.
 
@@ -20,8 +20,9 @@ COMPONENTS
   component list                  Show what the installed system offers
   component install [name]        Copy a component into your project
       -a, --all                      Install every available component
-      -f, --force                    Replace an existing destination
+      -f, --force                    Reinstall and keep project changes
       -y, --yes                      Accept npm packages without prompting
+      --discard-changes              Confirm replacing changed files
       --dry-run                      Preview without writing files
       --skip-npm                     Report npm packages without installing them
   component create [name]         Generate a new local component
@@ -45,12 +46,18 @@ SYSTEMS
       -a, --all                      Install every component, not just required
       -y, --yes                      Accept the install review or npm packages
       --skip-npm                     Report npm packages without installing them
+      --skin <name|none>             Choose a skin for the system install
+      --colorways <selection>        Choose all, none, or comma-separated names
   system detach                   Detach the system and keep project components
       -y, --yes                      Skip the confirmation prompt
   system create [name]            Scaffold a system others can install from
       --homepage <url>               Replace TODO.invalid homepage metadata
       --repository <url>             Replace TODO.invalid repository metadata
       --dry-run                      Preview files and Git setup
+
+DESIGN
+  skin list | use | add | remove  Manage the installed system’s skins
+  colorway list | add | remove    Manage the installed system’s colorways
 
 MAINTENANCE
   audit [args...]                 Run the Emulsify Core audit

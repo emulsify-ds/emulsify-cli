@@ -40,6 +40,10 @@ export type StructureImplementations = {
    * Relative path to the folder that will hold all of the assets, components, and files related to the structure
    */
   directory: string;
+  /**
+   * Marks a whole structure root or files matching root-relative globs as Storybook-only.
+   */
+  storybook?: boolean | string[];
   [k: string]: unknown;
 }[];
 /**
@@ -118,6 +122,24 @@ export type Files = {
   description?: string;
   [k: string]: unknown;
 }[];
+/**
+ * A name that can be passed as one selection in the CLI.
+ */
+export type DesignName = string;
+/**
+ * Relative path within the system repository or project root.
+ */
+export type DesignPath = string;
+export type DesignAssets = DesignAsset[];
+export type ColorwayFiles = {
+  path: DesignPath;
+  destinationPath: DesignPath;
+  /**
+   * Relative path within the system repository or project root.
+   */
+  legacyDestinationPath?: string;
+  [k: string]: unknown;
+}[];
 
 export interface EmulsifyVariant {
   platform: PlatformExpression;
@@ -125,5 +147,56 @@ export interface EmulsifyVariant {
   components: Components;
   directories?: Directories;
   files?: Files;
+  skins?: Skins;
+  colorways?: Colorways;
+  themes?: Colorways;
+  [k: string]: unknown;
+}
+/**
+ * Installable skins and the default skin for this variant.
+ */
+export interface Skins {
+  default: DesignName;
+  /**
+   * Single directory name for skin modules beside each component.
+   */
+  moduleDirectory?: string;
+  items: {
+    name: DesignName;
+    label: string;
+    description: string;
+    extends?: DesignName;
+    path: DesignPath;
+    destinationPath: DesignPath;
+    assets: {
+      directories?: DesignAssets;
+      files?: DesignAssets;
+      [k: string]: unknown;
+    };
+    [k: string]: unknown;
+  }[];
+  [k: string]: unknown;
+}
+export interface DesignAsset {
+  path: DesignPath;
+  destinationPath: DesignPath;
+  [k: string]: unknown;
+}
+/**
+ * Installable colorways, shared colorway files, and a rebuild reminder.
+ */
+export interface Colorways {
+  files: ColorwayFiles;
+  items: {
+    name: DesignName;
+    label: string;
+    description: string;
+    files: ColorwayFiles;
+    [k: string]: unknown;
+  }[];
+  /**
+   * A line to print after changing installed colorways.
+   */
+  rebuild: string;
   [k: string]: unknown;
 }

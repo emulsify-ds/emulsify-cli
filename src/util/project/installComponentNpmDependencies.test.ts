@@ -7,7 +7,7 @@ jest.mock('../../lib/session', () => ({
 jest.mock('./componentNpmManifest', () => ({
   detectComponentPackageManager: jest.fn(),
   readComponentNpmManifest: jest.fn(),
-  writeComponentNpmManifest: jest.fn(),
+  planComponentNpmManifest: jest.fn(),
 }));
 jest.mock('./installDependencies', () => jest.fn());
 
@@ -19,13 +19,14 @@ import { note, onAbort, spinner } from '../../lib/session.js';
 import {
   detectComponentPackageManager,
   readComponentNpmManifest,
-  writeComponentNpmManifest,
+  planComponentNpmManifest,
 } from './componentNpmManifest.js';
 import {
   applyComponentNpmInstall,
   confirmComponentNpmInstall,
   formatComponentNpmInstall,
   prepareComponentNpmInstall,
+  prepareComponentNpmWrite,
 } from './installComponentNpmDependencies.js';
 import installDependencies from './installDependencies.js';
 
@@ -58,7 +59,11 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(detectComponentPackageManager).mockReturnValue('npm');
   jest.mocked(readComponentNpmManifest).mockResolvedValue(manifest);
-  jest.mocked(writeComponentNpmManifest).mockResolvedValue(undefined);
+  jest.mocked(planComponentNpmManifest).mockReturnValue({
+    path: manifest.path,
+    expectedContents: manifest.source,
+    contents: '{"name":"example","dependencies":{"swiper":"^11.2.0"}}',
+  });
   jest.mocked(installDependencies).mockResolvedValue('');
   jest.mocked(onAbort).mockReturnValue(dispose);
   jest.mocked(spinner).mockReturnValue(progress);
@@ -76,12 +81,16 @@ it('prepares an npm plan and applies it to the project root', async () => {
       status: 'missing',
     },
   ]);
-  expect(writeComponentNpmManifest).not.toHaveBeenCalled();
+  expect(planComponentNpmManifest).not.toHaveBeenCalled();
   expect(installDependencies).not.toHaveBeenCalled();
 
+  expect(prepareComponentNpmWrite(plan, true)).toMatchObject({
+    path: manifest.path,
+    expectedContents: manifest.source,
+  });
   await expect(applyComponentNpmInstall(plan, true)).resolves.toBe(1);
 
-  expect(writeComponentNpmManifest).toHaveBeenCalledWith(
+  expect(planComponentNpmManifest).toHaveBeenCalledWith(
     manifest,
     new Map([['swiper', '^11.2.0']]),
   );
@@ -89,7 +98,7 @@ it('prepares an npm plan and applies it to the project root', async () => {
     ignoreScripts: true,
   });
   expect(
-    jest.mocked(writeComponentNpmManifest).mock.invocationCallOrder[0],
+    jest.mocked(planComponentNpmManifest).mock.invocationCallOrder[0],
   ).toBeLessThan(jest.mocked(installDependencies).mock.invocationCallOrder[0]);
   expect(progress.stop).toHaveBeenCalledWith(
     'Installed 1 npm package with npm',
@@ -107,6 +116,7 @@ it('reports skipped packages without prompting or writing', async () => {
   );
 
   expect(accepted).toBe(false);
+  expect(prepareComponentNpmWrite(plan, accepted)).toBeUndefined();
   await expect(applyComponentNpmInstall(plan, accepted)).resolves.toBe(0);
 
   expect(confirm).not.toHaveBeenCalled();
@@ -114,7 +124,7 @@ it('reports skipped packages without prompting or writing', async () => {
     expect.stringContaining('npm install "swiper@^11.2.0"'),
     'npm packages',
   );
-  expect(writeComponentNpmManifest).not.toHaveBeenCalled();
+  expect(planComponentNpmManifest).not.toHaveBeenCalled();
   expect(installDependencies).not.toHaveBeenCalled();
 });
 
@@ -130,7 +140,7 @@ it('requires a manifest for installation and reports the problem in previews', a
 
   expect(formatComponentNpmInstall(plan, 'preview')).toContain('npm init -y');
   await expect(applyComponentNpmInstall(plan, true)).resolves.toBe(0);
-  expect(writeComponentNpmManifest).not.toHaveBeenCalled();
+  expect(planComponentNpmManifest).not.toHaveBeenCalled();
   expect(installDependencies).not.toHaveBeenCalled();
 });
 
@@ -154,9 +164,13 @@ it.each([
     jest.mocked(detectComponentPackageManager).mockReturnValue(manager);
     const plan = await prepare();
 
+    expect(prepareComponentNpmWrite(plan, true)).toMatchObject({
+      path: manifest.path,
+      expectedContents: manifest.source,
+    });
     await expect(applyComponentNpmInstall(plan, true)).resolves.toBe(1);
 
-    expect(writeComponentNpmManifest).toHaveBeenCalledWith(
+    expect(planComponentNpmManifest).toHaveBeenCalledWith(
       manifest,
       new Map([['swiper', '^11.2.0']]),
     );

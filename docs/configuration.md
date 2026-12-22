@@ -64,6 +64,23 @@ Asset roots are resolved relative to the project root. Emulsify Core ignores pat
 
 For compatibility with earlier project-structure work, Emulsify Core also accepts string arrays at `project.assetRoots` and `projectStructure.assetRoots`. It combines those roots with `assets.roots`; new configuration should use `assets.roots`. The `projectStructure` compatibility object supports only `assetRoots`.
 
+## Storybook Configuration
+
+Use the optional top-level `storybook` object in `project.emulsify.json` for
+Emulsify Core's Storybook settings. The boolean `registerDrupalTwigFilters`
+setting registers Drupal Twig filters in Storybook when set to `true`.
+
+```json
+{
+  "storybook": {
+    "registerDrupalTwigFilters": true
+  }
+}
+```
+
+Emulsify Core owns the settings in this object, so CLI validation allows
+additional keys inside `storybook`.
+
 ## System And Variant Configuration
 
 `emulsify system install` adds system and variant sections.
@@ -90,6 +107,7 @@ For compatibility with earlier project-structure work, Emulsify Core also accept
 | ---------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `system.repository`                | Yes                           | Git repository containing the selected system. Must be a URL ending in `.git` for commands that parse the system name.              |
 | `system.checkout`                  | Yes                           | Commit, branch, or tag used for the cached system.                                                                                  |
+| `system.skin`                      | For variants with skins       | Selected skin name, or `"none"` to build without a skin. |
 | `variant.platform`                 | Yes                           | Selected system variant platform string. It may be concrete, such as `wordpress`, or an expression such as `drupal \|\| wordpress`. |
 | `variant.structureImplementations` | Yes                           | Project-relative directories for each named system structure.                                                                       |
 
@@ -104,6 +122,32 @@ Variant compatibility examples:
 ```
 
 `variant.platform: "none"` is generic and can be selected by any concrete project platform. A project with `project.platform: "none"` can install any compatible component library system; if multiple variants are equally compatible, the CLI prompts in an interactive terminal or errors in non-interactive mode.
+
+Choose the skin with `emulsify skin use <name>` or switch it off with
+`emulsify skin use none`. Restart your development build and Storybook to
+use the selected skin.
+
+## Install Lock
+
+Commit `emulsify.lock.json` alongside `project.emulsify.json`. The CLI writes
+the lock at the project root after a successful file install using a stable
+key order. It records the system repository and checkout, the installed
+component and asset selections, and each installed file's project-relative
+path, ownership, and SHA-256 hash after any component ID rewrites.
+New locks record named colorway owners as `colorway:<name>` and shared
+owners as `colorway-shared`. The CLI also reads prior `theme:<name>` and
+`theme-shared` owners and writes their canonical names on the next install.
+When `skins.moduleDirectory` is set, a module's lock entry records both the
+skin and the component or general directory that provides its slot. The CLI
+uses that ownership to reconcile modules during component installs, skin
+removals, and system upgrades.
+
+Later installs compare each local file with the last installed hash. This
+lets the CLI preserve edits, restore a missing file, and remove an obsolete
+file that still matches its hash. If a file has no lock entry, the CLI
+preserves it unless the incoming copy matches it or you confirm
+`--discard-changes`. Keep the lock when detaching a system so the next install
+can still protect project edits. See [system reinstallation](./systems.md#reinstall-or-update-a-system).
 
 ## Structure Implementations
 
@@ -139,7 +183,7 @@ emulsify component create promo --directory base --type twig
 
 ## Validation
 
-The CLI validates project configuration with JSON Schema when loading `project.emulsify.json`. Invalid configuration causes commands to fail before installing or generating files.
+The CLI validates project configuration with JSON Schema when loading `project.emulsify.json`. Unknown top-level keys and other validation errors cause commands to fail before installing or generating files.
 
 Common validation issues:
 

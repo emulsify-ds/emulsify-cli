@@ -44,6 +44,22 @@ describe('getEmulsifyConfig', () => {
     await expect(getEmulsifyConfig()).resolves.toEqual(wordpressProjectConfig);
   });
 
+  it.each(['classic', 'none'])(
+    'accepts system.skin set to %s',
+    async (skin) => {
+      const config = {
+        ...projectConfig,
+        system: {
+          repository: 'https://example.com/test-system.git',
+          checkout: 'main',
+          skin,
+        },
+      };
+      loadJsonFileMock.mockResolvedValueOnce(config);
+      await expect(getEmulsifyConfig()).resolves.toEqual(config);
+    },
+  );
+
   it('accepts shared starter and Emulsify Core configuration fields', async () => {
     const sharedProjectConfig = {
       ...projectConfig,
@@ -68,6 +84,82 @@ describe('getEmulsifyConfig', () => {
     loadJsonFileMock.mockResolvedValueOnce(sharedProjectConfig);
 
     await expect(getEmulsifyConfig()).resolves.toEqual(sharedProjectConfig);
+  });
+
+  it('accepts Storybook settings, including additional Emulsify Core keys', async () => {
+    const storybookConfig = {
+      ...projectConfig,
+      storybook: {
+        registerDrupalTwigFilters: true,
+        futureCoreSetting: { enabled: true },
+      },
+    };
+    loadJsonFileMock.mockResolvedValueOnce(storybookConfig);
+
+    await expect(getEmulsifyConfig()).resolves.toEqual(storybookConfig);
+  });
+
+  it('accepts Storybook-only project roots and root-relative glob lists', async () => {
+    const config = {
+      ...projectConfig,
+      variant: {
+        platform: 'drupal',
+        structureImplementations: [
+          { name: 'examples', directory: 'src/examples', storybook: true },
+          {
+            name: 'components',
+            directory: 'src/components',
+            storybook: ['components.json'],
+          },
+        ],
+      },
+    };
+    loadJsonFileMock.mockResolvedValueOnce(config);
+    await expect(getEmulsifyConfig()).resolves.toEqual(config);
+  });
+
+  it('names the project root with an invalid Storybook-only glob list', async () => {
+    loadJsonFileMock.mockResolvedValueOnce({
+      ...projectConfig,
+      variant: {
+        platform: 'drupal',
+        structureImplementations: [
+          {
+            name: 'components',
+            directory: 'src/components',
+            storybook: ['components.json', false],
+          },
+        ],
+      },
+    });
+    await expect(getEmulsifyConfig()).rejects.toThrow(
+      'The "storybook" value for structure root "components" must be a boolean or an array of strings.',
+    );
+  });
+
+  it('rejects an unknown top-level key even with valid Storybook settings', async () => {
+    loadJsonFileMock.mockResolvedValueOnce({
+      ...projectConfig,
+      storybook: { registerDrupalTwigFilters: true },
+      unknownKey: true,
+    });
+
+    await expect(getEmulsifyConfig()).rejects.toMatchObject({
+      message:
+        'Invalid Emulsify project configuration in "/projects/project.emulsify.json": / must NOT have additional property "unknownKey"',
+    });
+  });
+
+  it.each([
+    ['enabled', '/storybook must be object'],
+    [
+      { registerDrupalTwigFilters: 'true' },
+      '/storybook/registerDrupalTwigFilters must be boolean',
+    ],
+  ])('rejects invalid Storybook settings %j', async (storybook, message) => {
+    loadJsonFileMock.mockResolvedValueOnce({ ...projectConfig, storybook });
+
+    await expect(getEmulsifyConfig()).rejects.toThrow(message);
   });
 
   it('returns void if no Emulsify config file is found within the users cwd', async () => {

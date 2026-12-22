@@ -24,6 +24,17 @@ emulsify
 emulsify --help
 ```
 
+## What's New in 2.6
+
+- Choose a skin and colorways during `system install` with `--skin` and
+  `--colorways`. Use `emulsify skin` to switch or manage installed skins and
+  `emulsify colorway` to list, add, or remove colorways. [System install options](./docs/systems.md#choose-skins-and-colorways)
+- `emulsify theme` and `--themes` remain migration aliases for `emulsify colorway`
+  and `--colorways`. [Colorway commands](./docs/cli-reference.md#colorway-list)
+- System and component reinstalls preserve edits and restore missing files that
+  still belong to the installation. Commit `emulsify.lock.json` alongside
+  `project.emulsify.json`. [Install lock](./docs/configuration.md#install-lock)
+
 ## Quick Start
 
 Create a Drupal starter project, install a system, and add components:
@@ -36,6 +47,14 @@ emulsify component list
 emulsify component install card
 emulsify component create promo-card --directory molecules --type twig
 ```
+
+For systems that offer skins, use `emulsify skin list` to see your choices,
+`emulsify skin add <name>` to install a package, `emulsify skin use <name>` to
+select it, and `emulsify skin remove <name>` to remove an inactive skin.
+Use `emulsify skin use none` to build without a skin. Restart your development
+build and Storybook after switching. Systems that declare `skins.moduleDirectory`
+install the selected skin modules beside their components. See
+[skins and colorways](./docs/systems.md#declare-skins-and-colorways).
 
 Built-in platforms are `drupal`, `wordpress`, and `none`. For WordPress child themes, use the WordPress platform and starter:
 
@@ -119,8 +138,8 @@ emulsify component eject-templates --all
 emulsify system detach --yes
 ```
 
-For component installation, provide either a component name or `--all`, and use
-`--force` when an existing destination should be replaced. Use `--skip-npm` with
+For component installation, provide either a component name or `--all`. Use
+`--force` to reinstall without the destination prompt. Use `--skip-npm` with
 `component install` or `system install` to report the
 [npm packages](./docs/components.md#npm-packages) and install them later.
 For component creation, provide the positional name plus `--type` and
@@ -163,6 +182,13 @@ Detailed documentation lives in [docs](./docs/README.md).
 | `emulsify system create [name]`             |                               | Creates a standalone component-system repository.                 |
 | `emulsify system install [name]`            |                               | Installs a system in the current Emulsify project.                |
 | `emulsify system detach`                    |                               | Detaches the system and keeps project components.                 |
+| `emulsify skin list`                        |                               | Lists installed and available skins.                              |
+| `emulsify skin use <name>`                  |                               | Switches to an installed skin, or to `none`.                      |
+| `emulsify skin add <name>`                  |                               | Installs a skin, its ancestors, and its assets.                   |
+| `emulsify skin remove <name>`               |                               | Removes an inactive, unmodified skin.                             |
+| `emulsify colorway list`                    | `emulsify theme list`         | Lists installed, available, and project-managed colorways.        |
+| `emulsify colorway add <name...>`           | `emulsify theme add`          | Installs one or more colorways.                                   |
+| `emulsify colorway remove [name...]`        | `emulsify theme remove`       | Removes unmodified colorways.                                     |
 | `emulsify component list`                   | `emulsify component ls`       | Lists components available from the installed system and variant. |
 | `emulsify component install [name]`         | `emulsify component i [name]` | Installs one component from the installed system and variant.     |
 | `emulsify component create [name]`          | `emulsify component c [name]` | Creates a local component in the current Emulsify project.        |

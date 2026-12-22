@@ -10,6 +10,12 @@ import componentList from './handlers/componentList.js';
 import componentInstall from './handlers/componentInstall.js';
 import componentCreate from './handlers/componentCreate.js';
 import componentEjectTemplates from './handlers/componentEjectTemplates.js';
+import { skinAdd, skinList, skinRemove, skinUse } from './handlers/skin.js';
+import {
+  colorwayAdd,
+  colorwayList,
+  colorwayRemove,
+} from './handlers/colorway.js';
 import audit from './handlers/audit.js';
 import cacheClear from './handlers/cacheClear.js';
 import CliError from './lib/CliError.js';
@@ -176,6 +182,22 @@ system
     '--skip-npm',
     'Report component npm packages without installing them.',
   )
+  .option(
+    '--discard-changes',
+    'Replace or delete changed project files after confirmation.',
+  )
+  .option(
+    '--skin <name|none>',
+    'Install the selected skin and its ancestors. Defaults to the system skin.',
+  )
+  .option(
+    '--colorways <all|none|names>',
+    'Install all, none, or a comma-separated list of colorways. Defaults to all.',
+  )
+  .option(
+    '--themes <all|none|names>',
+    'Legacy alias for --colorways. Use only one of these flags.',
+  )
   .action(withSession('emulsify system install', systemInstall));
 system
   .command('detach')
@@ -202,7 +224,14 @@ component
 component
   .command('install [name]')
   .description('Install one component from the installed system and variant')
-  .option('-f, --force', 'Replace an existing component destination.')
+  .option(
+    '-f, --force',
+    'Reinstall existing components while preserving project changes.',
+  )
+  .option(
+    '--discard-changes',
+    'Replace or delete changed project files after confirmation.',
+  )
   .option(
     '-y, --yes',
     'Accept the npm packages a component requires without prompting.',
@@ -277,6 +306,56 @@ component
   .action(
     withSession('emulsify component eject-templates', componentEjectTemplates),
   );
+
+const skin = program
+  .command('skin')
+  .description('Manage skins for the installed system');
+skin
+  .command('list')
+  .description('List installed and available skins')
+  .action(withSession('emulsify skin list', skinList));
+skin
+  .command('use <name|none>')
+  .description('Switch to an installed skin or structure only')
+  .action(withSession('emulsify skin use', skinUse));
+skin
+  .command('add <name>')
+  .description('Install a skin, its ancestors, and its assets')
+  .option(
+    '--discard-changes',
+    'Replace or delete changed project files after confirmation.',
+  )
+  .option('-y, --yes', 'Confirm discarding the listed project changes.')
+  .action(withSession('emulsify skin add', skinAdd));
+skin
+  .command('remove <name>')
+  .description('Remove an inactive, unmodified skin')
+  .action(withSession('emulsify skin remove', skinRemove));
+
+const colorway = program
+  .command('colorway')
+  .alias('theme')
+  .description('Manage colorways for the installed system');
+colorway
+  .command('list')
+  .description('List installed, available, and project-managed colorways')
+  .action(withSession('emulsify colorway list', colorwayList));
+colorway
+  .command('add <name...>')
+  .description(
+    'Install one or more colorways and print the rebuild instruction',
+  )
+  .option(
+    '--discard-changes',
+    'Replace or delete changed project files after confirmation.',
+  )
+  .option('-y, --yes', 'Confirm discarding the listed project changes.')
+  .action(withSession('emulsify colorway add', colorwayAdd));
+colorway
+  .command('remove [name...]')
+  .description('Remove unmodified colorways and print the rebuild instruction')
+  .option('--all', 'Remove all installed system colorways.')
+  .action(withSession('emulsify colorway remove', colorwayRemove));
 
 // Cache sub-commands.
 const cache = program

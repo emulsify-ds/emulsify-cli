@@ -6,7 +6,10 @@ Emulsify CLI installs as the `emulsify` binary.
 emulsify
 emulsify --help
 emulsify <command> --help
+emulsify --version
 ```
+
+Use `-h` for `--help` or `-V` for `--version`.
 
 The examples below reflect the command definitions in `src/index.ts` and the generated help from the built `dist/index.js` entry point.
 
@@ -15,11 +18,13 @@ The examples below reflect the command definitions in `src/index.ts` and the gen
 | Command                                     | Alias                         | Description                                                      |
 | ------------------------------------------- | ----------------------------- | ---------------------------------------------------------------- |
 | `emulsify init [name] [path]`               |                               | Initialize an Emulsify project from a starter.                   |
-| `emulsify audit [...args]`                  |                               | Run the project-installed Emulsify Core audit.                   |
+| `emulsify audit [args...]`                  |                               | Run the project-installed Emulsify Core audit.                   |
 | `emulsify system list`                      | `emulsify system ls`          | List built-in systems available for installation.                |
 | `emulsify system create [name]`             |                               | Create a standalone, distributable component system.             |
 | `emulsify system install [name]`            |                               | Install a system in the current Emulsify project.                |
 | `emulsify system detach`                    |                               | Detach the system and keep project components.                   |
+| `emulsify skin list\|use\|add\|remove`     |                               | Manage skins for the installed system.                          |
+| `emulsify colorway list\|add\|remove`      | `emulsify theme`              | Manage colorways for the installed system.                      |
 | `emulsify component list`                   | `emulsify component ls`       | List components available from the installed system and variant. |
 | `emulsify component install [name]`         | `emulsify component i [name]` | Install a component from the installed system and variant.       |
 | `emulsify component create [name]`          | `emulsify component c [name]` | Generate a new local component in the current project.           |
@@ -42,7 +47,7 @@ Options:
 | `-m, --machineName <machineName>`    | Machine-friendly project folder and config name. If omitted, the CLI derives it from the project name. Drupal machine names use underscores. |
 | `-s, --starter <repository>`         | Starter Git repository to clone.                                                                                                             |
 | `-c, --checkout <commit/branch/tag>` | Starter commit, branch, or tag to check out after clone.                                                                                     |
-| `-p, --platform <platform>`          | Platform to use when auto-detection is unavailable or should be overridden. Built-in platforms are `drupal`, `wordpress`, and `none`.        |
+| `-p, --platform <none\|drupal\|wordpress>` | Platform to use when auto-detection is unavailable or should be overridden.                                                              |
 | `-y, --yes`                          | Accept default values for missing init options without prompting.                                                                            |
 
 When `--platform` is not provided and the platform cannot be detected, interactive terminals prompt with `drupal`, `wordpress`, and `none`.
@@ -67,7 +72,7 @@ emulsify init "My Project" ./projects --starter https://github.com/emulsify-ds/e
 ## `audit`
 
 ```bash
-emulsify audit [...args]
+emulsify audit [args...]
 ```
 
 This command is a convenience façade for the `emulsify-audit` executable
@@ -211,8 +216,9 @@ emulsify system install [name]
 ```
 
 Run without a name or repository in an interactive terminal to start the guided
-installer. The built-in path covers four decisions: source, component set,
-installation scope, and final review.
+installer. Choose the source, component set, and scope. If the variant declares
+skins or colorways, choose those before the final review. The installer shows
+each available skin or colorway with its label and description.
 
 The source picker presents human-readable system names and descriptions:
 
@@ -233,13 +239,14 @@ also shows its total component count and how many are essential.
 
 The scope picker offers:
 
-- `Essentials only` — install only components marked `required: true`.
+- `Essentials only` — install components marked `required: true` and their
+  declared dependencies.
 - `Everything` — install every component in the selected component set.
 
 Both choices include their component counts. The review shows the selected
-system and checkout, repository source, component set, scope, component and
-asset destinations, and npm packages to add with their ranges, requesting
-components, and package manager. The CLI asks for confirmation
+system and checkout, repository source, component set, scope, any design
+choices, component and asset destinations, and npm packages to add with their
+ranges, requesting components, and package manager. The CLI asks for confirmation
 before writing project configuration, copying components or assets, installing
 packages, or running the project install hook. The selected repository may
 already have been downloaded into the CLI cache for review.
@@ -259,8 +266,8 @@ Install a component system                                Step 4 of 4
 ```
 
 Pass `-y, --yes` to display this final review and accept it without opening the
-confirmation prompt. It does not choose a missing source, component set, or
-installation scope.
+confirmation prompt. Earlier selections still go through the wizard unless you
+supply the corresponding options.
 
 Selecting `Bring your own` adds prompts for a repository URL or local path and a
 checkout (branch, tag, or commit); the displayed step total expands to include
@@ -281,7 +288,11 @@ Options:
 | `-c, --checkout <commit/branch/tag>` | Checkout to use. This is required when `--repository` is used.                                                                                   |
 | `--variant <platform-expression>`    | Install the variant whose platform expression exactly matches this value. Quote compound expressions at the shell.                               |
 | `-a, --all`                          | Install every component in the selected variant. The default scope is required components and their component dependencies.                     |
-| `-y, --yes`                          | Accept the final guided review or the npm packages in a direct install without prompting.                                                        |
+| `--skin <name\|none>`                | Install a skin and its ancestors, or use `none` to skip all skins. Defaults to the variant's default skin. |
+| `--colorways <all\|none\|names>`      | Install all colorways, skip them, or name a comma-separated selection. Defaults to `all`. |
+| `--themes <all\|none\|names>`         | Legacy alias for `--colorways`. Pass only one of these two options. |
+| `--discard-changes`                  | List conflicting project files and confirm replacing or deleting them. |
+| `-y, --yes`                          | Accept the final guided review, npm package additions, and any explicit discard confirmation without prompting. |
 | `--skip-npm`                         | Report the selected components' npm packages and print an install command for later.                                                              |
 
 Prompts are never opened when standard input is not a TTY. A bare command fails
@@ -293,8 +304,8 @@ No component system source was provided. Pass a built-in system name as the posi
 
 For scripts and CI, pass a built-in name or pass both `--repository` and
 `--checkout`. Supplying only one custom-repository option also fails immediately
-and names the missing flag. The guided installer requires a TTY to choose the
-source, component set, and scope. In direct installs that would add packages,
+and names the missing flag. The guided installer requires a TTY. In direct
+installs that would add packages,
 pass `--yes` to accept or `--skip-npm` to continue without them. See the
 [npm package installation guide](./components.md#npm-packages).
 
@@ -310,6 +321,7 @@ emulsify system install compound --all
 emulsify system install --repository https://github.com/example/example-system.git --checkout v1.0.0
 emulsify system install --repository https://github.com/example/example-system.git --checkout v1.0.0 --variant wordpress
 emulsify system install --repository /absolute/path/to/local-system --checkout v1.0.0
+emulsify system install --repository /absolute/path/to/local-system --checkout v1.0.0 --skin none --colorways none --yes
 ```
 
 Before selecting a variant, the CLI checks the system's optional
@@ -325,6 +337,14 @@ Project configuration uses only concrete `project.platform` values: `drupal`, `w
 
 Pass `--variant` to choose an exact variant platform expression instead of automatic compatibility selection. Quote a shared expression at the shell, for example `--variant "drupal || wordpress"`.
 
+Use each design flag with a variant that declares its corresponding choice.
+You can combine `--skin` with a colorway selection. For colorways, pass either
+`--colorways` or its legacy alias `--themes`. Reinstalling after detach uses the
+[`emulsify.lock.json` install lock](./configuration.md#install-lock) to
+preserve project edits and restore missing files. When the system supplies
+rebuild instructions for an installed colorway, the CLI prints them for you
+to run.
+
 ## `system detach`
 
 ```bash
@@ -334,8 +354,8 @@ emulsify system detach
 Detaches the configured component system from the current Emulsify project. The
 command rewrites only `project.emulsify.json`, removing its top-level `system`
 and `variant` entries while preserving every other configuration value.
-Components, project assets, generated files, and the cached system repository
-are not edited or removed.
+Components, project assets, generated files, the install lock, and the cached
+system repository stay available for a later reinstall.
 
 Options:
 
@@ -362,6 +382,86 @@ To turn refined project components into a system, detach first, run
 `emulsify system create` to create a fresh repository, then move or copy the
 preserved components into that scaffold and update its `system.emulsify.json`.
 `system create` does not import project components automatically.
+
+## `skin list`
+
+List the system's skins, their installation status, the active skin, and
+project-managed skins in the same locations.
+
+```bash
+emulsify skin list
+```
+
+## `skin use`
+
+Set the active skin in `project.emulsify.json`. Choose an installed skin or
+`none`. Restart the development build and Storybook after changing the
+selection.
+
+```bash
+emulsify skin use air
+emulsify skin use none
+```
+
+## `skin add`
+
+Install a named system skin, its ancestors, and their assets. For systems that
+place skin modules beside slots, this also installs the modules for components
+and structure directories already installed from the system. Activate it
+separately with `skin use`. Reinstalling keeps project edits unless you use
+`--discard-changes` and confirm the listed files. `-y, --yes` accepts that
+confirmation without prompting.
+
+```bash
+emulsify skin add air
+```
+
+## `skin remove`
+
+Remove a system-installed skin, its modules, and its unshared assets. The
+command refuses to remove the active skin, a skin required by another installed
+skin, edited installed files, or project-created files in the skin package or
+its declared asset paths. It lists the files that prevent removal. Untracked
+files beside skin slots stay in place.
+
+```bash
+emulsify skin use none
+emulsify skin remove air
+```
+
+## `colorway list`
+
+List the system's colorways with their installation status and any
+project-managed colorways found alongside them. `emulsify theme` remains
+available as a migration alias for all `colorway` subcommands.
+
+```bash
+emulsify colorway list
+```
+
+## `colorway add`
+
+Install one or more named system colorways and their shared files. Reinstalling
+keeps project edits unless you use `--discard-changes` and confirm the listed
+files. `-y, --yes` accepts that confirmation without prompting. Run the rebuild
+instruction the CLI prints to update the project.
+
+```bash
+emulsify colorway add light dark
+```
+
+## `colorway remove`
+
+Remove one or more named system-installed colorways, or pass `--all` to remove
+all colorways installed from this system. Shared files stay while a system
+colorway is still installed. The CLI refuses a removal if it would delete
+project edits and lists the files to review. Run the printed rebuild
+instruction after removing colorways.
+
+```bash
+emulsify colorway remove dark
+emulsify colorway remove --all
+```
 
 ## `component list`
 
@@ -392,10 +492,11 @@ Options:
 
 | Option        | Description                                                                                         |
 | ------------- | --------------------------------------------------------------------------------------------------- |
-| `-f, --force` | Replace an existing component destination without prompting.                                        |
+| `-f, --force` | Reinstall an existing component without the destination prompt, keeping edits.                     |
 | `-a, --all`   | Install all available components instead of one named component.                                    |
-| `-y, --yes`   | Accept the npm packages a component requires without prompting.                                    |
-| `--dry-run`   | Preview component copies, overwrites, and npm package statuses without changing project files.       |
+| `-y, --yes`   | Accept npm package additions and any explicit discard confirmation without prompting.              |
+| `--discard-changes` | Reinstall and confirm replacing or deleting conflicting project files.                       |
+| `--dry-run`   | Preview file replacements, keeps, restores, deletions, skips, and npm package status.                 |
 | `--skip-npm`  | Report the components' npm packages and print an install command for later.                           |
 | `--refresh`   | Check the system's remote ref before reusing its local cache entry.                                 |
 
@@ -406,13 +507,15 @@ emulsify component install card
 emulsify component install card --refresh
 emulsify component install card --dry-run
 emulsify component i accordion --force
+emulsify component install accordion --discard-changes
 emulsify component install --all
 ```
 
 When standard input is not a TTY, provide either `[name]` or `--all`; the CLI
 exits with an actionable error instead of opening the picker. If a named
-component destination already exists, the command also exits unless `--force`
-is passed to replace it without an overwrite prompt.
+component destination already exists, pass `--force` to reinstall and keep
+project changes. Pass `--discard-changes --yes` to accept discarding the
+listed conflicts in a script.
 
 If packages would be added, the CLI shows their ranges, requesting components,
 and package manager before asking for consent. Declining copies the components
@@ -420,6 +523,12 @@ and prints a command to install the packages later. Outside an interactive
 terminal, pass `--yes` or `--skip-npm` when packages would be added. With a
 component name or `--all`, `--dry-run` previews the package plan without a
 confirmation prompt. See the [npm package installation guide](./components.md#npm-packages).
+
+System and component installs commit the file merge, project configuration,
+`emulsify.lock.json`, and any dependency entries in `package.json` together.
+A failure in that transaction rolls back all four. If npm then fails, these
+changes stay in place and the CLI prints `npm install --ignore-scripts` as the
+retry command. The install lock already records which files the CLI installed.
 
 ## `component eject-templates`
 
