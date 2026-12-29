@@ -34,6 +34,7 @@ emulsify --help
 - System and component reinstalls preserve edits and restore missing files that
   still belong to the installation. Commit `emulsify.lock.json` alongside
   `project.emulsify.json`. [Install lock](./docs/configuration.md#install-lock)
+- Emulsify CLI is licensed under `GPL-2.0-or-later`. [License](#license)
 
 ## Quick Start
 
@@ -200,6 +201,14 @@ Detailed documentation lives in [docs](./docs/README.md).
 machine interface, checks, findings, JSON schema, output, and exit behavior.
 See the [CLI reference](./docs/cli-reference.md#audit) and
 [Core audit documentation](https://github.com/emulsify-ds/emulsify-core/blob/develop/docs/audit.md).
+
+## License
+
+Emulsify CLI is free software. You can redistribute it and change it under the
+terms of the GNU General Public License, version 2 or, at your option, any later
+version.
+
+See [LICENSE](./LICENSE) for the full text.
 
 ## Contributors
 
