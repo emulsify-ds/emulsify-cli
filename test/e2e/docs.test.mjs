@@ -1,5 +1,5 @@
 /**
- * @file Checks that the docs cover every command and that their links resolve.
+ * @file Checks command documentation, relative links, and license metadata.
  */
 
 import assert from 'node:assert/strict';
@@ -69,6 +69,27 @@ for (const command of commands) {
     }
   });
 }
+
+test('the package metadata, README, and license text agree', () => {
+  const { license } = JSON.parse(read('package.json'));
+  const lock = JSON.parse(read('package-lock.json'));
+
+  assert.equal(license, 'GPL-2.0-or-later');
+  assert.equal(lock.packages[''].license, license);
+  assert.match(
+    read('LICENSE').split('\n', 2).join('\n'),
+    /^[ \t]*GNU GENERAL PUBLIC LICENSE\n[ \t]*Version 2, June 1991$/,
+  );
+
+  const [, afterHeading] = read('README.md').split('\n## License\n');
+  assert.ok(afterHeading, 'README.md needs a License section.');
+  const section = afterHeading.split('\n## ')[0];
+  assert.match(
+    section.replace(/\s+/g, ' '),
+    /GNU General Public License, version 2 or, at your option, any later version\./,
+  );
+  assert.match(section, /\]\((?:\.\/)?LICENSE\)/);
+});
 
 test('relative links in the docs resolve', () => {
   const pages = [

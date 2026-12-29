@@ -5,7 +5,7 @@
   "description": "Build and use component systems in Drupal, WordPress, or standalone front ends.",
   "repository": "git@github.com:emulsify-ds/emulsify-cli.git",
   "author": "Patrick Coffey <patrickcoffey48@gmail.com>",
-  "license": "GPL-2.0",
+  "license": "GPL-2.0-or-later",
   "private": false,
   "type": "module",
   "engines": {
