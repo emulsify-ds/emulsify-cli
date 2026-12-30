@@ -140,6 +140,14 @@ export type ColorwayFiles = {
   legacyDestinationPath?: string;
   [k: string]: unknown;
 }[];
+export type ExtraAssets = {
+  path: DesignPath;
+  /**
+   * Relative path within the system repository or project root.
+   */
+  destinationPath?: string;
+  [k: string]: unknown;
+}[];
 
 export interface EmulsifyVariant {
   platform: PlatformExpression;
@@ -149,6 +157,7 @@ export interface EmulsifyVariant {
   files?: Files;
   skins?: Skins;
   colorways?: Colorways;
+  extras?: Extras;
   themes?: Colorways;
   [k: string]: unknown;
 }
@@ -198,5 +207,33 @@ export interface Colorways {
    * A line to print after changing installed colorways.
    */
   rebuild: string;
+  [k: string]: unknown;
+}
+/**
+ * Groups and optional assets that a project can select during system install.
+ */
+export interface Extras {
+  groups: {
+    name: DesignName;
+    label: string;
+    /**
+     * Instructions printed when installing extras in this group.
+     */
+    setup?: string;
+    [k: string]: unknown;
+  }[];
+  items: {
+    name: DesignName;
+    group: DesignName;
+    label: string;
+    description: string;
+    /**
+     * Names of components this extra needs.
+     */
+    dependency?: string[];
+    directories?: ExtraAssets;
+    files?: ExtraAssets;
+    [k: string]: unknown;
+  }[];
   [k: string]: unknown;
 }

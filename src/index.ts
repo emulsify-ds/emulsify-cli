@@ -170,10 +170,7 @@ system
     '--variant <platform-expression>',
     'Exact system variant platform expression to install.',
   )
-  .option(
-    '-a, --all',
-    'Install every component in the selected variant. Without this flag, only required components are installed.',
-  )
+  .option('-a, --all', 'Install every component in the selected variant.')
   .option(
     '-y, --yes',
     'Accept the guided-install review or npm packages without prompting.',
@@ -197,6 +194,10 @@ system
   .option(
     '--themes <all|none|names>',
     'Legacy alias for --colorways. Use only one of these flags.',
+  )
+  .option(
+    '--extras <all|none|names>',
+    'Install all extras, none, or a comma-separated list of extra and group names. Defaults to none on first install.',
   )
   .action(withSession('emulsify system install', systemInstall));
 system

@@ -51,8 +51,10 @@ The built-in path starts with these decisions.
    every component. Both choices show a component count.
 4. **Skin and colorways.** If the variant declares them, choose a skin and the
    colorways to install. The choices show each item's label and description.
-5. **Review.** Check the system, checkout, repository source, component set,
-   scope, and any design choices. The review lists the install destinations
+5. **Extras.** If the variant offers extras, choose any items from its groups.
+   You can leave the selection empty or supply it with `--extras`.
+6. **Review.** Check the system, checkout, repository source, component set,
+   scope, design choices, and extras. The review lists the install destinations
    and each npm package's range, requesting components, and package manager.
 
 The repository is downloaded and its configuration validated before the
@@ -100,10 +102,11 @@ For a built-in system, the command:
 4. Clones the system into the local Emulsify cache.
 5. Reads and validates `system.emulsify.json` from the cached system.
 6. Selects the reviewed component set in guided mode, or resolves the best compatible variant for `project.platform` in direct mode. `--variant` selects an exact expression in direct mode.
-7. Selects essential components and their declared dependencies, or all
-   components, and resolves the skin and colorway choices.
+7. Selects essential components or all components, resolves skin, colorway, and
+   extra choices, and adds the components they require.
 8. Confirms the final review in guided mode or asks for consent before adding npm packages in direct mode.
-9. Stages the selected components, general assets, skins, colorways, and config.
+9. Stages the selected components, general assets, skins, colorways, extras, and
+   config.
 10. Installs the staged files with the lock file and the new `system` and
     `variant` entries in `project.emulsify.json`.
 11. Handles the selected components' [npm packages](./components.md#npm-packages)
@@ -157,6 +160,28 @@ After installing the system, use [the skin and colorway commands](./cli-referenc
 to manage the choices from the project. The CLI prints the system's rebuild
 instruction after a colorway change. Run it from your project to rebuild the
 resulting colorway assets.
+
+### Choose Extras
+
+A system can offer [extras](#declare-extras) for a project to install by choice.
+On a first install, extras start unselected. On reinstall, the install lock
+determines which extras are selected by default. Use the guided picker to
+change the selection, or pass `--extras all`, `--extras none`, or a
+comma-separated mix of extra and group names. A group name selects all of its
+extras. Use `--extras` only with variants that declare extras. `--all` selects
+every component and leaves the extras selection as is.
+
+```bash
+emulsify system install \
+  --repository /absolute/path/to/example-system \
+  --checkout v2.0.0 \
+  --extras guides,icon-browser
+```
+
+The CLI installs any components the selected extras require, including their
+component dependencies and modules for the selected skin. It includes their
+npm packages in the usual review. Each selected group can supply a setup
+instruction that the CLI prints once after installation.
 
 ## Install A Custom System
 
@@ -539,6 +564,7 @@ Each variant used by the CLI must include:
 | `skins`                    | No       | Optional skin packages, inheritance, and the default skin.    |
 | `colorways`                | No       | Optional colorways, shared files, and a rebuild instruction. |
 | `themes`                   | No       | Legacy alias for `colorways`. Use just one per variant.      |
+| `extras`                   | No       | Optional groups of assets and their component dependencies.   |
 
 A `structureImplementations` entry can include an optional `storybook` key.
 Emulsify Core uses it to mark Storybook-only files within that structure root.
@@ -694,6 +720,74 @@ CLI reserves `none` for skin and colorway selections, and `all` for colorways.
 Use forward slashes in paths. Source paths stay inside the system repository
 and destination paths stay inside the project. Declare optional packages and
 assets here so the selection controls can skip them.
+
+### Declare Extras
+
+Add `extras` to a variant alongside `skins` and `colorways`. Give each group a
+`name` for the command line and a `label` for the guided installer. Use an
+optional `setup` string to tell projects what to do after installing any extra
+in the group. The CLI prints it once per selected group.
+
+An extra has a `name`, a `group` from the same variant, a `label`, and a
+`description`. Group names and extra names share one namespace. Keep them
+unique, avoid whitespace and commas, and reserve `all` and `none` for the
+selection flags. The optional `dependency` list names components from the same
+variant. Declare at least one asset in `directories` or `files`.
+
+Each asset specifies a repository-relative `path`. An optional
+project-relative `destinationPath` defaults to `path`. Use the same path
+rules as for skins and colorways. An extra cannot claim an entire general
+directory, component, skin package, or a parent folder of one.
+
+To make a file in a general directory optional, keep the directory in the
+variant's `directories` list and declare the file in an extra's `files` list.
+Here, projects receive `src/base` on every install and receive
+`src/base/icons/icons.stories.js` when they select `icon-browser` or its group
+`tools`.
+
+```json
+{
+  "directories": [
+    { "name": "Base", "path": "src/base", "destinationPath": "src/base" }
+  ],
+  "extras": {
+    "groups": [
+      { "name": "tools", "label": "Tools" },
+      {
+        "name": "guides",
+        "label": "Guides",
+        "setup": "Open the guides in Storybook Docs."
+      }
+    ],
+    "items": [
+      {
+        "name": "icon-browser",
+        "group": "tools",
+        "label": "Icon Browser",
+        "description": "Find an icon and copy its name.",
+        "dependency": ["button"],
+        "files": [{ "path": "src/base/icons/icons.stories.js" }]
+      },
+      {
+        "name": "getting-started",
+        "group": "guides",
+        "label": "Getting Started",
+        "description": "Learn how to use this system.",
+        "files": [{ "path": "src/base/getting-started.mdx" }]
+      }
+    ]
+  }
+}
+```
+
+Include `button` in the variant's `components` list for this example. More
+than one extra can declare a shared helper. The install lock keeps the helper
+while any extra that uses it is selected.
+
+Set top-level `"minimumCliVersion": "2.6.0"` when publishing a system with
+extras. CLI 2.5.1 warns about the unknown `extras` field, then copies the
+general directories and components in full, including files you meant to make
+optional.
 
 ## Variant Platform Compatibility
 

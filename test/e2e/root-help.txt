@@ -48,6 +48,7 @@ SYSTEMS
       --skip-npm                     Report npm packages without installing them
       --skin <name|none>             Choose a skin for the system install
       --colorways <selection>        Choose all, none, or comma-separated names
+      --extras <selection>           Choose extra or group names, all, or none
   system detach                   Detach the system and keep project components
       -y, --yes                      Skip the confirmation prompt
   system create [name]            Scaffold a system others can install from

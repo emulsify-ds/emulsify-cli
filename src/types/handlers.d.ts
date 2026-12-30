@@ -25,6 +25,7 @@ declare module '@emulsify-cli/handlers' {
     skin?: string;
     colorways?: string;
     themes?: string;
+    extras?: string;
     discardChanges?: boolean;
     /** Report component npm packages without changing the project manifest or running npm. */
     skipNpm?: boolean;

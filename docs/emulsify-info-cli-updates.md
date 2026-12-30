@@ -102,7 +102,8 @@ Options:
 
 - `--repository <repository>`: Installs a system from a specific Git repository. Custom repository URLs must end in `.git`.
 - `--checkout <commit/branch/tag>`: Checks out a specific system commit, branch, or tag. This is required when `--repository` is used.
-- `--all`: Installs all available components from the system instead of only required components.
+- `--all`: Installs every component. Choose extras separately.
+- `--extras <all|none|names>`: Selects optional assets from a variant that offers them. Pass `all`, `none`, or a comma-separated list of extra and group names. A first install starts with no extras selected.
 
 Examples:
 

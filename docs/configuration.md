@@ -142,6 +142,15 @@ skin and the component or general directory that provides its slot. The CLI
 uses that ownership to reconcile modules during component installs, skin
 removals, and system upgrades.
 
+Extras use `extra:<name>` file owners. A file shared by multiple selected extras
+records each owner and stays installed as long as one selected extra needs it.
+On reinstall, that owner keeps the extra selected by default. An extra is also
+selected by default when the previous install tracked one of its files under a
+regular owner, such as a general directory. A shared file owned solely by other
+extras does not select an extra. Reinstalling with a selection that would remove
+an edited extra file stops and reports the affected paths unless you pass
+`--discard-changes`. See [Choose Extras](./systems.md#choose-extras).
+
 Later installs compare each local file with the last installed hash. This
 lets the CLI preserve edits, restore a missing file, and remove an obsolete
 file that still matches its hash. If a file has no lock entry, the CLI

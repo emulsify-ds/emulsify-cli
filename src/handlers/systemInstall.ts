@@ -9,7 +9,13 @@ import type { EmulsifySystemReference } from '@emulsify-cli/internal';
 
 import { dirname, join } from 'path';
 import { existsSync } from 'fs';
-import { confirm, multiselect, select, text } from '@clack/prompts';
+import {
+  confirm,
+  groupMultiselect,
+  multiselect,
+  select,
+  text,
+} from '@clack/prompts';
 import {
   EMULSIFY_PROJECT_CONFIG_FILE,
   EMULSIFY_SYSTEM_CONFIG_FILE,
@@ -71,6 +77,11 @@ import {
   getVariantColorways,
   selectVariantDesign,
 } from '../util/system/variantDesign.js';
+import {
+  getExtraAssets,
+  selectExtras,
+  type ExtraItem,
+} from '../util/system/variantExtras.js';
 
 const MISSING_SYSTEM_SOURCE_ERROR =
   'No component system source was provided. Pass a built-in system name as the positional argument, or pass both --repository <repository> and --checkout <branch, tag, or commit>.';
@@ -483,18 +494,22 @@ async function promptForInstallScope(
   });
 }
 
-type DesignOptions = Pick<InstallSystemHandlerOptions, 'skin' | 'colorways'>;
+type DesignOptions = Pick<
+  InstallSystemHandlerOptions,
+  'skin' | 'colorways' | 'extras'
+>;
 
 function designPromptCount(
   variant: EmulsifyVariant,
-  { skin, colorways }: DesignOptions,
+  { skin, colorways, extras }: DesignOptions,
 ): number {
   return (
     Number(skin === undefined && Boolean(variant.skins)) +
     Number(
       colorways === undefined &&
         Boolean(getVariantColorways(variant)?.items.length),
-    )
+    ) +
+    Number(extras === undefined && Boolean(variant.extras?.items.length))
   );
 }
 
@@ -559,6 +574,45 @@ async function promptForInstallDesign(
   return selectVariantDesign(variant, { skin, colorways });
 }
 
+async function promptForExtras(
+  extras: NonNullable<EmulsifyVariant['extras']>,
+  initial: ExtraItem[],
+  nextStep: () => void,
+): Promise<ExtraItem[]> {
+  const groups = new Map<
+    string,
+    { value: string; label: string; hint: string }[]
+  >();
+  for (const { name, label } of extras.groups) {
+    const items = extras.items.filter(({ group }) => group === name);
+    if (!items.length) continue;
+    groups.set(label, [
+      ...(groups.get(label) ?? []),
+      ...items.map((item) => ({
+        value: item.name,
+        label: item.label,
+        hint: item.description,
+      })),
+    ]);
+  }
+  const selected = await runPrompt<string[]>({
+    prompt: () => {
+      nextStep();
+      return groupMultiselect({
+        message: 'Which extras?',
+        options: Object.fromEntries(groups),
+        initialValues: initial.map(({ name }) => name),
+        required: false,
+      });
+    },
+    nonInteractive: {
+      error: 'Pass --extras <all|none|names> in non-interactive mode.',
+    },
+  });
+  const selectedNames = new Set(selected);
+  return extras.items.filter(({ name }) => selectedNames.has(name));
+}
+
 function formatDestinationList(destinations: string[]): string {
   return destinations.length > 0 ? destinations.join(', ') : 'none';
 }
@@ -582,6 +636,7 @@ export function formatSystemInstallReview(
   installAll: boolean,
   npmPackages: string[] = [],
   design?: ReturnType<typeof selectVariantDesign>,
+  extras: ExtraItem[] = [],
 ): string {
   const continuationIndent = '                 ';
   const installRows = [
@@ -621,6 +676,11 @@ export function formatSystemInstallReview(
     ...(getVariantColorways(variant) && design
       ? [
           `  Colorways      ${design.colorways.map(({ label }) => label).join(', ') || 'None'}`,
+        ]
+      : []),
+    ...(variant.extras
+      ? [
+          `  Extras         ${extras.map(({ label }) => label).join(', ') || 'None'}`,
         ]
       : []),
     `  Will install   ${installRows[0]}`,
@@ -679,6 +739,7 @@ export default async function systemInstall(
   const designOptions = {
     skin: options.skin,
     colorways: options.colorways ?? options.themes,
+    extras: options.extras,
   };
 
   // Attempt to load emulsify config. If none is found, this is not an Emulsify project.
@@ -851,6 +912,20 @@ export default async function systemInstall(
     );
   }
 
+  const projectConfigPath = findFileInCurrentPath(EMULSIFY_PROJECT_CONFIG_FILE);
+  if (!projectConfigPath) {
+    throw new CliError(
+      'Unable to find the Emulsify project configuration for the installation.',
+    );
+  }
+  const projectRoot = dirname(projectConfigPath);
+  const repository = normalizeRepositoryUrl(repo.repository);
+  const lock = await readInstallLock(projectRoot);
+  const previous =
+    lock && normalizeRepositoryUrl(lock.repository) === repository
+      ? lock
+      : undefined;
+  let extras = selectExtras(variantConf.extras, options.extras, previous);
   wizardTotalSteps += designPromptCount(variantConf, designOptions);
   const installAll =
     guidedInstall && !options.all
@@ -861,14 +936,21 @@ export default async function systemInstall(
         showWizardStep(++wizardStep, wizardTotalSteps),
       )
     : selectVariantDesign(variantConf, designOptions);
-  const designAssets = getDesignInstallAssets(variantConf, design);
-  const componentsToInstall = selectSystemComponents(variantConf, installAll);
-  const projectConfigPath = findFileInCurrentPath(EMULSIFY_PROJECT_CONFIG_FILE);
-  if (!projectConfigPath) {
-    throw new CliError(
-      'Unable to find the Emulsify project configuration for the installation.',
+  if (
+    guidedInstall &&
+    options.extras === undefined &&
+    variantConf.extras?.items.length
+  ) {
+    extras = await promptForExtras(variantConf.extras, extras, () =>
+      showWizardStep(++wizardStep, wizardTotalSteps),
     );
   }
+  const designAssets = getDesignInstallAssets(variantConf, design);
+  const componentsToInstall = selectSystemComponents(
+    variantConf,
+    installAll,
+    extras.flatMap(({ dependency }) => dependency ?? []),
+  );
   const skipNpm = options.skipNpm === true;
   const npmPlan = await prepareComponentNpmInstall(
     systemConf.name,
@@ -885,6 +967,7 @@ export default async function systemInstall(
       installAll,
       projectConfigPath,
       designAssets,
+      componentsToInstall,
     );
     const confirmed = await promptForInstallConfirmation(
       formatSystemInstallReview(
@@ -896,6 +979,7 @@ export default async function systemInstall(
         installAll,
         getComponentNpmInstallReview(npmPlan, skipNpm)?.lines,
         design,
+        extras,
       ),
       ++wizardStep,
       wizardTotalSteps,
@@ -915,8 +999,6 @@ export default async function systemInstall(
 
   let added = 0;
   try {
-    const projectRoot = dirname(projectConfigPath);
-    const repository = normalizeRepositoryUrl(repo.repository);
     const repositoryRoot = getInstallRepositoryRoot(
       systemConf.name,
       repository,
@@ -937,14 +1019,9 @@ export default async function systemInstall(
     ];
     const npmWrite = prepareComponentNpmWrite(npmPlan, acceptedNpm);
     if (npmWrite) projectWrites.push(npmWrite);
-    const lock = await readInstallLock(projectRoot);
     const currentOwnerNames = new Set(
       variantConf.components.map(({ name }) => `component:${name}`),
     );
-    const previous =
-      lock && normalizeRepositoryUrl(lock.repository) === repository
-        ? lock
-        : undefined;
     // Keep optional components still offered by this variant when reinstalling
     // essentials. Reconcile retired components and previously installed assets.
     const retiredOwners = previous
@@ -960,7 +1037,11 @@ export default async function systemInstall(
       projectConfigPath,
       variantConf,
       componentsToInstall.map(({ name }) => name),
-      [...getGeneralInstallAssets(variantConf), ...designAssets],
+      [
+        ...getGeneralInstallAssets(variantConf),
+        ...designAssets,
+        ...getExtraAssets(extras),
+      ],
       {
         skins: design.skins,
         moduleOwners: previous?.installedOwners.filter((owner) =>
@@ -990,6 +1071,9 @@ export default async function systemInstall(
       systemName: systemConf.name,
       machineName: projectConfig.project.machineName,
       items,
+      ...(variantConf.extras && {
+        extraAssets: getExtraAssets(variantConf.extras.items),
+      }),
       colorwayMigration: getColorwayAssets(colorways, colorways?.items ?? []),
       installOwners,
       uninstallOwners,
@@ -1025,6 +1109,10 @@ export default async function systemInstall(
     );
     if (existsSync(hookPath)) {
       await executeScript(hookPath);
+    }
+    const installedGroups = new Set(extras.map(({ group }) => group));
+    for (const { name, setup } of variantConf.extras?.groups ?? []) {
+      if (setup && installedGroups.has(name)) log('info', setup);
     }
   } catch (e) {
     if (e instanceof CliError) throw e;

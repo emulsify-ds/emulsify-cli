@@ -217,8 +217,8 @@ emulsify system install [name]
 
 Run without a name or repository in an interactive terminal to start the guided
 installer. Choose the source, component set, and scope. If the variant declares
-skins or colorways, choose those before the final review. The installer shows
-each available skin or colorway with its label and description.
+skins, colorways, or extras, choose those before the final review. The installer
+shows them with their labels and descriptions and groups the extras by heading.
 
 The source picker presents human-readable system names and descriptions:
 
@@ -244,12 +244,12 @@ The scope picker offers:
 - `Everything` — install every component in the selected component set.
 
 Both choices include their component counts. The review shows the selected
-system and checkout, repository source, component set, scope, any design
-choices, component and asset destinations, and npm packages to add with their
-ranges, requesting components, and package manager. The CLI asks for confirmation
-before writing project configuration, copying components or assets, installing
-packages, or running the project install hook. The selected repository may
-already have been downloaded into the CLI cache for review.
+system and checkout, repository source, component set, scope, design choices,
+selected extras, component and asset destinations, and npm packages to add with
+their ranges, requesting components, and package manager. The CLI asks for
+confirmation before writing project configuration, copying components or
+assets, installing packages, or running the project install hook. The selected
+repository may already have been downloaded into the CLI cache for review.
 
 ```text
 Install a component system                                Step 4 of 4
@@ -275,8 +275,9 @@ them. Selecting `Cancel`, or declining the final review, reports `System install
 cancelled.` and leaves the project configuration and destinations unchanged.
 
 Supplying a built-in name or both custom-repository flags starts a direct
-install. The CLI selects a compatible variant unless you supply `--variant`,
-and installs only essential components unless you pass `--all`. If packages
+install. The CLI selects a compatible variant unless you supply `--variant`.
+The default scope includes essential components and any components needed by
+selected extras. Pass `--all` to install every component. If packages
 would be added, the CLI prompts for npm consent. Declining continues the system
 install and prints a command to install the packages later.
 
@@ -287,10 +288,11 @@ Options:
 | `-r, --repository <repository>`      | Install from a remote Git repository or a local repository path. Remote URLs must end in `.git`.                                                 |
 | `-c, --checkout <commit/branch/tag>` | Checkout to use. This is required when `--repository` is used.                                                                                   |
 | `--variant <platform-expression>`    | Install the variant whose platform expression exactly matches this value. Quote compound expressions at the shell.                               |
-| `-a, --all`                          | Install every component in the selected variant. The default scope is required components and their component dependencies.                     |
+| `-a, --all`                          | Install every component in the selected variant. Extras are selected separately. |
 | `--skin <name\|none>`                | Install a skin and its ancestors, or use `none` to skip all skins. Defaults to the variant's default skin. |
 | `--colorways <all\|none\|names>`      | Install all colorways, skip them, or name a comma-separated selection. Defaults to `all`. |
 | `--themes <all\|none\|names>`         | Legacy alias for `--colorways`. Pass only one of these two options. |
+| `--extras <all\|none\|names>`         | Install all extras, skip all extras, or pass a comma-separated mix of extra and group names. |
 | `--discard-changes`                  | List conflicting project files and confirm replacing or deleting them. |
 | `-y, --yes`                          | Accept the final guided review, npm package additions, and any explicit discard confirmation without prompting. |
 | `--skip-npm`                         | Report the selected components' npm packages and print an install command for later.                                                              |
@@ -322,6 +324,7 @@ emulsify system install --repository https://github.com/example/example-system.g
 emulsify system install --repository https://github.com/example/example-system.git --checkout v1.0.0 --variant wordpress
 emulsify system install --repository /absolute/path/to/local-system --checkout v1.0.0
 emulsify system install --repository /absolute/path/to/local-system --checkout v1.0.0 --skin none --colorways none --yes
+emulsify system install --repository /absolute/path/to/local-system --checkout v1.0.0 --extras guides,icon-browser --yes
 ```
 
 Before selecting a variant, the CLI checks the system's optional
@@ -344,6 +347,17 @@ You can combine `--skin` with a colorway selection. For colorways, pass either
 preserve project edits and restore missing files. When the system supplies
 rebuild instructions for an installed colorway, the CLI prints them for you
 to run.
+
+The `--extras` flag requires a variant that declares extras. Without it, a
+direct first install leaves extras out and a reinstall updates the tracked extras.
+The guided installer starts with the same selection and lets you change it.
+Passing `--extras` skips the extras prompt. The CLI prints any group setup
+instructions for the selected extras.
+
+Removing an extra during reinstall stops if it would remove any of that
+extra's edited files. The CLI lists the affected paths. Pass
+`--discard-changes` to allow their removal, or keep the extra selected.
+See [Choose Extras](./systems.md#choose-extras) for more about these selections.
 
 ## `system detach`
 

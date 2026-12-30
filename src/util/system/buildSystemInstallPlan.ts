@@ -4,6 +4,7 @@ import { dirname, relative, sep } from 'path';
 import safeResolveWithin from '../fs/safeResolveWithin.js';
 import buildComponentDependencyList from '../project/buildComponentDependencyList.js';
 import { getComponentDestination } from '../project/planCachedInstall.js';
+import { getExtraAssets, matchesExtraAsset } from './variantExtras.js';
 
 type SystemComponent = EmulsifyVariant['components'][number];
 
@@ -34,16 +35,17 @@ function uniqueInOrder(values: string[]): string[] {
 export function selectSystemComponents(
   variantConf: EmulsifyVariant,
   installAll: boolean,
+  dependencies: string[] = [],
 ): SystemComponent[] {
   if (installAll) {
     return [...variantConf.components];
   }
 
-  const requiredComponents = variantConf.components.filter(
-    ({ required }) => required === true,
-  );
+  const requiredNames = variantConf.components
+    .filter(({ required }) => required === true)
+    .map(({ name }) => name);
   const selectedNames = uniqueInOrder(
-    requiredComponents.flatMap(({ name }) =>
+    [...requiredNames, ...dependencies].flatMap((name) =>
       buildComponentDependencyList(variantConf.components, name),
     ),
   );
@@ -76,13 +78,17 @@ export default function buildSystemInstallPlan(
   variantConf: EmulsifyVariant,
   installAll: boolean,
   projectConfigPath: string,
-  designAssets: { kind: 'directory' | 'file'; destinationPath: string }[] = [],
+  designAssets: {
+    kind: 'directory' | 'file';
+    destinationPath: string;
+    path?: string;
+  }[] = [],
+  components = selectSystemComponents(variantConf, installAll),
 ): SystemInstallPlan {
   const projectRoot = dirname(projectConfigPath);
   const requiredComponents = variantConf.components.filter(
     ({ required }) => required === true,
   );
-  const components = selectSystemComponents(variantConf, installAll);
 
   const componentParentDestinations = uniqueInOrder(
     components.map((component) => {
@@ -100,14 +106,23 @@ export default function buildSystemInstallPlan(
     }),
   );
 
+  const extras = getExtraAssets(variantConf.extras?.items ?? []);
+  const isRegularAsset = ({
+    destinationPath,
+    path,
+  }: {
+    destinationPath: string;
+    path?: string;
+  }) =>
+    !extras.some((asset) => matchesExtraAsset(asset, destinationPath, path));
   const directories = [
     ...(variantConf.directories ?? []),
     ...designAssets.filter(({ kind }) => kind === 'directory'),
-  ];
+  ].filter(isRegularAsset);
   const files = [
     ...(variantConf.files ?? []),
     ...designAssets.filter(({ kind }) => kind === 'file'),
-  ];
+  ].filter(isRegularAsset);
   const directoryAssetDestinations = uniqueInOrder(
     directories.map(({ destinationPath }) => {
       const destination = safeResolveWithin(

@@ -72,6 +72,9 @@
               "colorways": {
                 "$ref": "variant.json#/definitions/colorways"
               },
+              "extras": {
+                "$ref": "variant.json#/definitions/extras"
+              },
               "themes": {
                 "$ref": "variant.json#/definitions/colorways"
               }
