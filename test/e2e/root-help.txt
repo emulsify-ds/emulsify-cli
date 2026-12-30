@@ -59,6 +59,7 @@ SYSTEMS
 DESIGN
   skin list | use | add | remove  Manage the installed system’s skins
   colorway list | add | remove    Manage the installed system’s colorways
+  extra list | add | remove       Manage optional extras by name or group
 
 MAINTENANCE
   audit [args...]                 Run the Emulsify Core audit

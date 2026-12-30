@@ -183,6 +183,11 @@ component dependencies and modules for the selected skin. It includes their
 npm packages in the usual review. Each selected group can supply a setup
 instruction that the CLI prints once after installation.
 
+After installation, use [`emulsify extra list`](./cli-reference.md#extra-list)
+to see what the system offers. Pass extra or group names to `emulsify extra add`
+or `emulsify extra remove` to change your selection without reinstalling the
+system. Separate names with spaces in these commands.
+
 ## Install A Custom System
 
 Use a credential-free repository URL and a Git credential helper or SSH for private systems. The project configuration and install lock record the repository.
@@ -606,8 +611,8 @@ Each item in a variant's `components` array supports these fields.
 }
 ```
 
-`system install` and `component install` use `npmDependencies` to add packages
-required by the selected components and their component dependencies. Use a
+`system install`, `component install`, and `extra add` use `npmDependencies`
+to add packages required by components and their dependencies. Use a
 semver range that excludes at least some versions. A wildcard such as `*`
 is rejected, and a minimum such as `>=1.0.0` is allowed. For consent and
 installation behavior, see [npm packages](./components.md#npm-packages).

@@ -35,6 +35,9 @@ npm install -g @emulsify/cli
 | `emulsify colorway list`                    | `emulsify theme list`         | Lists installed, available, and project-managed colorways.        |
 | `emulsify colorway add <name...>`           | `emulsify theme add`          | Installs one or more colorways.                                   |
 | `emulsify colorway remove [name...]`        | `emulsify theme remove`       | Removes unmodified colorways.                                     |
+| `emulsify extra list`                       | `emulsify extras list`        | Lists installed and available extras by group.                    |
+| `emulsify extra add <name...>`              | `emulsify extras add`         | Installs extras and any missing components they need.             |
+| `emulsify extra remove [name...]`           | `emulsify extras remove`      | Removes unmodified extras and keeps their components.             |
 | `emulsify component list`                   | `emulsify component ls`       | Lists components available from the installed system and variant. |
 | `emulsify component install [name]`         | `emulsify component i [name]` | Installs one component from the installed system and variant.     |
 | `emulsify component create [name]`          | `emulsify component c [name]` | Creates a local component in the current Emulsify project.        |

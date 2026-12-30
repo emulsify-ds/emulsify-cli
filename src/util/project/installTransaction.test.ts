@@ -149,6 +149,54 @@ it('reconciles a legacy extra inside a retained component without touching its o
   ]);
 });
 
+it('protects shared legacy helpers and lists all project changes before removing an extra', async () => {
+  const shared = 'cta/shared.js';
+  const first = 'cta/demo/first.js';
+  const unrelated = 'cta/other.js';
+  for (const path of [shared, first, unrelated])
+    await write(repositoryRoot, path, path);
+  await install();
+  const original = await read(lockName);
+  const asset = (path: string, owner: string) => ({
+    path,
+    destinationPath: path,
+    owner,
+    kind: 'file' as const,
+  });
+  const remove = {
+    items: [],
+    uninstallOwners: ['extra:first'],
+    adoptExtraAssets: [
+      asset(shared, 'extra:first'),
+      asset(shared, 'extra:second'),
+      asset(first, 'extra:first'),
+      asset(unrelated, 'extra:other'),
+    ],
+    refuseChanged: true,
+    protectUntrackedAt: [join(projectRoot, 'cta/demo')],
+  };
+
+  await write(projectRoot, shared, 'local edits');
+  await write(projectRoot, first, 'edited');
+  const local = 'cta/demo/local.js';
+  await write(projectRoot, local, 'created');
+  await expect(install(remove)).rejects.toThrow(
+    'Cannot remove files changed or created by the project:\n  - cta/demo/first.js\n  - cta/demo/local.js\n  - cta/shared.js',
+  );
+  expect(await read(lockName)).toBe(original);
+  expect(await read(shared)).toBe('local edits');
+
+  await fs.unlink(join(projectRoot, local));
+  await write(projectRoot, first, first);
+  await write(projectRoot, shared, shared);
+  await install(remove);
+  const files = (await readInstallLock(projectRoot))!.files;
+  expect(files[first]).toBeUndefined();
+  expect(files[shared].owners).toEqual(['extra:second']);
+  expect(files[unrelated].owners).toEqual(['component:cta']);
+  expect(await read(shared)).toBe(shared);
+});
+
 it('installs component and structural modules only for the selected skins and reconciles each pair', async () => {
   const air = {
     name: 'air',

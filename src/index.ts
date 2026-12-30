@@ -11,6 +11,7 @@ import componentInstall from './handlers/componentInstall.js';
 import componentCreate from './handlers/componentCreate.js';
 import componentEjectTemplates from './handlers/componentEjectTemplates.js';
 import { skinAdd, skinList, skinRemove, skinUse } from './handlers/skin.js';
+import { extraAdd, extraList, extraRemove } from './handlers/extra.js';
 import {
   colorwayAdd,
   colorwayList,
@@ -357,6 +358,30 @@ colorway
   .description('Remove unmodified colorways and print the rebuild instruction')
   .option('--all', 'Remove all installed system colorways.')
   .action(withSession('emulsify colorway remove', colorwayRemove));
+
+const extra = program
+  .command('extra')
+  .alias('extras')
+  .description('Manage optional extras for the installed system');
+extra
+  .command('list')
+  .description('List installed and available extras by group')
+  .action(withSession('emulsify extra list', extraList));
+extra
+  .command('add <name...>')
+  .description('Install extras or groups and their missing components')
+  .option('-y, --yes', 'Accept npm packages and confirm --discard-changes.')
+  .option('--skip-npm', 'Report required npm packages without adding them.')
+  .option(
+    '--discard-changes',
+    'Replace or delete changed project files after confirmation.',
+  )
+  .action(withSession('emulsify extra add', extraAdd));
+extra
+  .command('remove [name...]')
+  .description('Remove unmodified extras or groups and keep their components')
+  .option('--all', 'Remove all installed extras.')
+  .action(withSession('emulsify extra remove', extraRemove));
 
 // Cache sub-commands.
 const cache = program

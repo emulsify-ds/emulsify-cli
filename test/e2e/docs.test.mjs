@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const cli = join(root, 'dist', 'index.js');
-const groups = ['system', 'component', 'skin', 'colorway', 'cache'];
+const groups = ['system', 'component', 'skin', 'colorway', 'extra', 'cache'];
 
 const read = (path) =>
   readFileSync(join(root, path), 'utf8').replaceAll('\r\n', '\n');

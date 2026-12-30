@@ -25,6 +25,7 @@ The examples below reflect the command definitions in `src/index.ts` and the gen
 | `emulsify system detach`                    |                               | Detach the system and keep project components.                   |
 | `emulsify skin list\|use\|add\|remove`     |                               | Manage skins for the installed system.                          |
 | `emulsify colorway list\|add\|remove`      | `emulsify theme`              | Manage colorways for the installed system.                      |
+| `emulsify extra list\|add\|remove`          | `emulsify extras`             | Manage optional extras by name or group.                         |
 | `emulsify component list`                   | `emulsify component ls`       | List components available from the installed system and variant. |
 | `emulsify component install [name]`         | `emulsify component i [name]` | Install a component from the installed system and variant.       |
 | `emulsify component create [name]`          | `emulsify component c [name]` | Generate a new local component in the current project.           |
@@ -354,6 +355,14 @@ The guided installer starts with the same selection and lets you change it.
 Passing `--extras` skips the extras prompt. The CLI prints any group setup
 instructions for the selected extras.
 
+If the variant offers extras and a direct install without `--extras` leaves
+none installed, the CLI lists the groups and their sizes. The guided installer
+already offers these choices and skips this reminder.
+
+```text
+Optional extras: Tools (3), Guides (10). Run "emulsify extra list".
+```
+
 Removing an extra during reinstall stops if it would remove any of that
 extra's edited files. The CLI lists the affected paths. Pass
 `--discard-changes` to allow their removal, or keep the extra selected.
@@ -476,6 +485,55 @@ instruction after removing colorways.
 emulsify colorway remove dark
 emulsify colorway remove --all
 ```
+
+## `extra list`
+
+List the system's extras under their group labels in manifest order. Each
+heading includes the group name to use with `add` and `remove`. Each
+entry shows the name to use on the command line, whether it is installed or
+available, its label, and its description. `emulsify extras` is an alias for
+all `extra` subcommands.
+
+```bash
+emulsify extra list
+```
+
+## `extra add`
+
+Install one or more extras or groups. Separate names with spaces. For example,
+this installs the Icon Browser and every extra in the Guides group.
+
+```bash
+emulsify extra add icon-browser guides
+```
+
+The CLI installs missing components and their dependencies, including modules
+for every installed skin. A component is missing if the install lock does not
+track it or its folder is gone. Other components stay as they are.
+
+The CLI asks before adding npm packages. Use `--skip-npm` to print the install
+command for later. Reinstalling an extra keeps project edits unless you pass
+`--discard-changes` and confirm the listed files. Use `--yes` to accept npm
+packages and skip the confirmation when you pass `--discard-changes`.
+
+Check **Also installed** for new components. Follow any setup instructions
+printed for each group, then restart Storybook.
+
+## `extra remove`
+
+Remove installed extras by name, group, or a mix of both. An extra named
+directly must be installed. A group name removes only its installed extras.
+Use `--all` to remove every installed extra.
+
+```bash
+emulsify extra remove icon-browser guides
+emulsify extra remove --all
+```
+
+If you edited an extra's files or added files to its folders, the CLI lists
+the paths and stops before removing anything. Components installed with an
+extra stay in the project. Shared files stay while another installed extra
+needs them.
 
 ## `component list`
 

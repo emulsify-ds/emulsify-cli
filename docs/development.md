@@ -27,7 +27,7 @@ emulsify --help
 | Path                | Purpose                                                                                                      |
 | ------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `src/index.ts`      | Commander command composition and top-level error handling.                                                  |
-| `src/handlers`      | Handlers for `init`, `audit`, `system`, `component`, `skin`, `colorway`, and `cache` commands.               |
+| `src/handlers`      | Handlers for `init`, `audit`, `system`, `component`, `skin`, `colorway`, `extra`, and `cache` commands.      |
 | `src/handlers/hofs` | `withSession` frames command output. `withEmulsifySystem` loads the configured system and variant.           |
 | `src/lib`           | Session rendering, logging, terminal colors, root help, constants, and CLI errors.                           |
 | `src/schemas`       | JSON Schemas for project, system, and variant configuration.                                                 |

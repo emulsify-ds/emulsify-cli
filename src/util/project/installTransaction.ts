@@ -92,7 +92,10 @@ type InstallOptions = {
   confirmDiscard?: (files: InstallFileChange[]) => Promise<boolean>;
   projectWrites?: ProjectWrite[];
   colorwayMigration?: ColorwayMigrationAsset[];
+  /** Reconcile all files made optional on system installation. */
   extraAssets?: DesignAsset[];
+  /** Recognize historical ownership only for extras being added or removed. */
+  adoptExtraAssets?: DesignAsset[];
 };
 
 type InstallResult = {
@@ -634,6 +637,21 @@ async function planMerge(
       // don't control the newly selected system.
       next.set(key, { ...entry, owners: [] });
     } else {
+      // An incremental command may touch a file installed by an older system
+      // as part of a component or directory. Keep its hash and every other
+      // extra's claim on it, without reconciling unrelated extras.
+      if (
+        options.adoptExtraAssets &&
+        entry.owners.some((owner) => !isExtraOwner(owner))
+      ) {
+        const claims = options.adoptExtraAssets
+          .filter((asset) => matchesExtraAsset(asset, key, entry.source))
+          .map(({ owner }) => owner);
+        if (claims.some((owner) => reconciled.has(owner))) {
+          existing.set(key, { ...entry, owners: claims });
+          candidates.add(key);
+        }
+      }
       // Reconcile files that became optional even if their enclosing component
       // is outside this install's scope.
       if (
@@ -659,6 +677,7 @@ async function planMerge(
   })[] = [];
   const mutations: Mutation[] = [];
   const editedExtraRemovals: string[] = [];
+  const refusal = new Set<string>();
   const migrationDeletes: Mutation[] = [];
   let rewritten = 0;
   const rewriteFiles: string[] = [];
@@ -796,7 +815,23 @@ async function planMerge(
     );
     const fileOwners = [...new Set([...retained, ...(input?.owners ?? [])])];
     const target = safeResolveWithin(projectRoot, path, 'Install destination');
+    const removingExtra =
+      !input &&
+      sameSystem &&
+      entry &&
+      entry.owners.some(
+        (owner) => isExtraOwner(owner) && uninstalled.has(owner),
+      );
     if (!input && (retained.length || shouldPreserve(path))) {
+      // A shared helper stays installed, but an edit still blocks extra remove.
+      if (options.refuseChanged && removingExtra) {
+        const current = await snapshot(projectRoot, target);
+        if (
+          current &&
+          (current.kind !== 'file' || current.signature !== entry.sha256)
+        )
+          refusal.add(path);
+      }
       if (entry) next.set(path, { ...entry, owners: retained });
       continue;
     }
@@ -822,14 +857,7 @@ async function planMerge(
     };
 
     if (changed) {
-      if (
-        !input &&
-        (legacyExtra ||
-          (sameSystem &&
-            entry?.owners.some(
-              (owner) => isExtraOwner(owner) && uninstalled.has(owner),
-            )))
-      ) {
+      if (removingExtra || (!input && legacyExtra)) {
         editedExtraRemovals.push(path);
       }
       const keep = { action: 'keep' as const, path, source: from };
@@ -866,13 +894,7 @@ async function planMerge(
     }
   }
 
-  if (editedExtraRemovals.length && !options.discardChanges) {
-    throw new CliError(
-      `Cannot remove extras with edited files. Review these files or retry with --discard-changes:\n${editedExtraRemovals.map((path) => `  - ${path}`).join('\n')}`,
-    );
-  }
-
-  const refusal = new Set(conflicts.map(({ path }) => path));
+  for (const { path } of conflicts) refusal.add(path);
   for (const path of options.protectUntrackedAt ?? []) {
     if (shouldPreserve(pathKey(projectRoot, path))) continue;
     await checkParents(projectRoot, path);
@@ -891,6 +913,12 @@ async function planMerge(
         .sort()
         .map((file) => `  - ${file}`)
         .join('\n')}`,
+    );
+  }
+
+  if (editedExtraRemovals.length && !options.discardChanges) {
+    throw new CliError(
+      `Cannot remove extras with edited files. Review these files or retry with --discard-changes:\n${editedExtraRemovals.map((path) => `  - ${path}`).join('\n')}`,
     );
   }
 

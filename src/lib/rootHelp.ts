@@ -272,6 +272,11 @@ const sections: HelpSection[] = [
         label: 'colorway list | add | remove',
         description: 'Manage the installed system’s colorways',
       },
+      {
+        kind: 'command',
+        label: 'extra list | add | remove',
+        description: 'Manage optional extras by name or group',
+      },
     ],
   },
   {
