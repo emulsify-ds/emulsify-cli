@@ -223,6 +223,11 @@ const sections: HelpSection[] = [
         description: 'Choose all, none, or comma-separated names',
       },
       {
+        kind: 'option',
+        label: '--extras <selection>',
+        description: 'Choose extra or group names, all, or none',
+      },
+      {
         kind: 'command',
         label: 'system detach',
         description: 'Detach the system and keep project components',

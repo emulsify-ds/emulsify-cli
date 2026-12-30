@@ -256,6 +256,62 @@
         }
       },
       "required": ["files", "items", "rebuild"]
+    },
+    "extraAssets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": { "$ref": "#/definitions/designPath" },
+          "destinationPath": {
+            "$ref": "#/definitions/designPath",
+            "description": "Project-relative destination, defaulting to path."
+          }
+        },
+        "required": ["path"]
+      }
+    },
+    "extras": {
+      "type": "object",
+      "description": "Groups and optional assets that a project can select during system install.",
+      "properties": {
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "$ref": "#/definitions/designName" },
+              "label": { "type": "string", "minLength": 1 },
+              "setup": {
+                "type": "string",
+                "description": "Instructions printed when installing extras in this group."
+              }
+            },
+            "required": ["name", "label"]
+          }
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "$ref": "#/definitions/designName" },
+              "group": { "$ref": "#/definitions/designName" },
+              "label": { "type": "string", "minLength": 1 },
+              "description": { "type": "string" },
+              "dependency": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Names of components this extra needs."
+              },
+              "directories": { "$ref": "#/definitions/extraAssets" },
+              "files": { "$ref": "#/definitions/extraAssets" }
+            },
+            "required": ["name", "group", "label", "description"]
+          }
+        }
+      },
+      "required": ["groups", "items"]
     }
   },
   "properties": {
@@ -279,6 +335,9 @@
     },
     "colorways": {
       "$ref": "#/definitions/colorways"
+    },
+    "extras": {
+      "$ref": "#/definitions/extras"
     },
     "themes": {
       "$ref": "#/definitions/colorways"

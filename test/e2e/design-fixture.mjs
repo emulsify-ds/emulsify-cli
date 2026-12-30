@@ -311,6 +311,103 @@ export function addSkinModuleCheckouts() {
   commitFixture(source, 'test: move fixture modules beside slots');
 }
 
+export function addExtraCheckouts() {
+  const source = fileURLToPath(repository);
+  git(source, 'checkout', '-b', 'before-extras', 'colorways');
+  const system = JSON.parse(read(source, 'system.emulsify.json'));
+  const [variant] = system.variants;
+  variant.structureImplementations[0].directory = 'src/components';
+  variant.directories = [{ name: 'base', ...file('src/base', 'src/base') }];
+  variant.skins.moduleDirectory = 'skins';
+  variant.components = [
+    { name: 'card', structure: 'components', required: true },
+    { name: 'carousel', structure: 'components', dependency: ['frame'] },
+    {
+      name: 'frame',
+      structure: 'components',
+      npmDependencies: { 'extra-fixture-package': '^1.2.3' },
+    },
+  ];
+  for (const [path, contents] of Object.entries({
+    'src/base/always.txt': 'essential asset\n',
+    'src/base/tools/first/index.js': 'first builder\n',
+    'src/base/tools/second.stories.js': 'second builder\n',
+    'src/base/tools/shared.js': 'shared helper\n',
+    'src/base/guides/data.txt': 'guide data\n',
+    'src/base/guides/reference.mdx': 'reference guide\n',
+    'src/components/card/card.twig': '<article></article>\n',
+    'src/components/card/tool.stories.js': 'card tool\n',
+    'src/components/carousel/carousel.twig': '<div></div>\n',
+    'src/components/carousel/skins/linen/_carousel-skin.scss': '// linen\n',
+    'src/components/carousel/skins/silk/_carousel-skin.scss': '// silk\n',
+    'src/components/frame/frame.twig': '<section></section>\n',
+  })) {
+    put(source, path, contents);
+  }
+  put(source, 'system.emulsify.json', JSON.stringify(system));
+  commitFixture(source, 'test: install extra assets as normal files');
+
+  git(source, 'checkout', '-b', 'extras');
+  variant.extras = {
+    groups: [
+      {
+        name: 'tools',
+        label: 'Authoring tools',
+        setup: 'Open the authoring tools in Storybook.',
+      },
+      {
+        name: 'guides',
+        label: 'Library guides',
+        setup: 'Read the library guides in Storybook.',
+      },
+    ],
+    items: [
+      {
+        name: 'first-builder',
+        group: 'tools',
+        label: 'First Builder',
+        description: 'Browse samples for the card.',
+        directories: [{ path: 'src/base/tools/first' }],
+        files: [
+          { path: 'src/base/tools/shared.js' },
+          { path: 'src/components/card/tool.stories.js' },
+        ],
+      },
+      {
+        name: 'second-builder',
+        group: 'tools',
+        label: 'Second Builder',
+        description: 'Preview a second builder.',
+        files: [
+          { path: 'src/base/tools/second.stories.js' },
+          { path: 'src/base/tools/shared.js' },
+        ],
+      },
+      {
+        name: 'reference-guide',
+        group: 'guides',
+        label: 'Reference Guide',
+        description: 'Learn how to use the carousel.',
+        dependency: ['carousel'],
+        files: [
+          { path: 'src/base/guides/reference.mdx' },
+          file('src/base/guides/data.txt', 'src/guides/guide-data.txt'),
+        ],
+      },
+    ],
+  };
+  put(source, 'system.emulsify.json', JSON.stringify(system));
+  commitFixture(source, 'test: declare optional extras');
+
+  git(source, 'checkout', '-b', 'extras-upgrade');
+  put(source, 'src/base/tools/first/index.js', 'updated first builder\n');
+  commitFixture(source, 'test: update an optional extra');
+}
+
+export function designFixtureContext() {
+  return { cli, environment, repository };
+}
+
 after(() => {
   if (fixtures)
     rmSync(fixtures, { recursive: true, force: true, maxRetries: 3 });

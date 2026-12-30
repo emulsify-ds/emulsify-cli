@@ -3,6 +3,7 @@ import { dirname, relative, resolve, sep } from 'path';
 import getCachedItemPath from '../cache/getCachedItemPath.js';
 import safeResolveWithin from '../fs/safeResolveWithin.js';
 import type { SkinItem } from '../system/variantDesign.js';
+import { getExtraAssets, isExtraOwner } from '../system/variantExtras.js';
 import type { InstallItem } from './installTransaction.js';
 
 /**
@@ -108,6 +109,8 @@ export function planCachedInstall(
   const projectRoot = dirname(projectConfigPath);
   const installed = new Set(moduleOwners);
   const directory = variant.skins?.moduleDirectory;
+  const extraAssets = getExtraAssets(variant.extras?.items ?? []);
+  const exclusions = extraAssets.length ? { excludeExtras: extraAssets } : {};
   function component(name: string, only = false): InstallItem {
     const destination = getComponentDestination(
       variant,
@@ -122,6 +125,7 @@ export function planCachedInstall(
         'Component source',
       ),
       owner: `component:${name}`,
+      ...exclusions,
       ...(directory && { skinModules: { directory, skins, only } }),
     };
   }
@@ -138,6 +142,7 @@ export function planCachedInstall(
       source: safeResolveWithin(repositoryRoot, path, 'Asset source'),
       owner,
       kind,
+      ...(!isExtraOwner(owner) && exclusions),
       ...(directory &&
         isStructureDirectory(
           { destinationPath, owner, kind },

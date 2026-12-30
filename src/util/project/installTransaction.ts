@@ -17,7 +17,12 @@ import { EMULSIFY_PROJECT_CONFIG_FILE } from '../../lib/constants.js';
 import log from '../../lib/log.js';
 import normalizeRepositoryUrl from '../cache/normalizeRepositoryUrl.js';
 import safeResolveWithin from '../fs/safeResolveWithin.js';
-import type { SkinItem } from '../system/variantDesign.js';
+import type { DesignAsset, SkinItem } from '../system/variantDesign.js';
+import {
+  isExtraOwner,
+  isLegacyExtraFile,
+  matchesExtraAsset,
+} from '../system/variantExtras.js';
 import {
   getInstallItemOwners,
   skinModuleOwnerPrefix,
@@ -40,6 +45,7 @@ export type InstallItem = {
   destination: string;
   owner: string;
   kind?: 'directory' | 'file';
+  excludeExtras?: DesignAsset[];
   skinModules?: {
     directory: string;
     skins: SkinItem[];
@@ -86,6 +92,7 @@ type InstallOptions = {
   confirmDiscard?: (files: InstallFileChange[]) => Promise<boolean>;
   projectWrites?: ProjectWrite[];
   colorwayMigration?: ColorwayMigrationAsset[];
+  extraAssets?: DesignAsset[];
 };
 
 type InstallResult = {
@@ -410,6 +417,13 @@ async function stageFiles(
         'Install destination',
       );
       const key = pathKey(projectRoot, target);
+      const sourceKey = pathKey(repositoryRoot, source);
+      if (
+        item.excludeExtras?.some((asset) =>
+          matchesExtraAsset(asset, key, sourceKey),
+        )
+      )
+        return;
       if (isReservedPath(key)) {
         throw new CliError(
           `The system cannot install files at reserved project path "${key}".`,
@@ -444,8 +458,6 @@ async function stageFiles(
           `Cannot install "${source}": system files must be regular files inside the repository.`,
         );
       }
-      const sourceKey = pathKey(repositoryRoot, source);
-
       const folder = join(staging, 'input', String(sequence++));
       const staged = join(folder, basename(target));
       await fs.mkdir(folder, { recursive: true });
@@ -615,13 +627,27 @@ async function planMerge(
   const existing = new Map(Object.entries(previous?.files ?? {}));
   const next = new Map(existing);
   const candidates = new Set(incoming.keys());
+  const legacyExtraPaths = new Set<string>();
   for (const [key, entry] of existing) {
     if (!sameSystem) {
       // A prior system's hashes can still protect local edits, but its scopes
       // don't control the newly selected system.
       next.set(key, { ...entry, owners: [] });
-    } else if (entry.owners.some((owner) => reconciled.has(owner))) {
-      candidates.add(key);
+    } else {
+      // Reconcile files that became optional even if their enclosing component
+      // is outside this install's scope.
+      if (
+        options.extraAssets &&
+        isLegacyExtraFile(options.extraAssets, key, entry)
+      ) {
+        legacyExtraPaths.add(key);
+      }
+      if (
+        legacyExtraPaths.has(key) ||
+        entry.owners.some((owner) => reconciled.has(owner))
+      ) {
+        candidates.add(key);
+      }
     }
   }
 
@@ -632,6 +658,7 @@ async function planMerge(
     input?: StagedFile;
   })[] = [];
   const mutations: Mutation[] = [];
+  const editedExtraRemovals: string[] = [];
   const migrationDeletes: Mutation[] = [];
   let rewritten = 0;
   const rewriteFiles: string[] = [];
@@ -762,8 +789,10 @@ async function planMerge(
   for (const path of [...candidates].sort()) {
     const input = incoming.get(path);
     const entry = existing.get(path);
+    const legacyExtra = legacyExtraPaths.has(path);
     const retained = (sameSystem ? (entry?.owners ?? []) : []).filter(
-      (owner) => !reconciled.has(owner),
+      (owner) =>
+        !reconciled.has(owner) && (!legacyExtra || isExtraOwner(owner)),
     );
     const fileOwners = [...new Set([...retained, ...(input?.owners ?? [])])];
     const target = safeResolveWithin(projectRoot, path, 'Install destination');
@@ -793,6 +822,16 @@ async function planMerge(
     };
 
     if (changed) {
+      if (
+        !input &&
+        (legacyExtra ||
+          (sameSystem &&
+            entry?.owners.some(
+              (owner) => isExtraOwner(owner) && uninstalled.has(owner),
+            )))
+      ) {
+        editedExtraRemovals.push(path);
+      }
       const keep = { action: 'keep' as const, path, source: from };
       conflicts.push({ ...keep, mutation, entry: updated, input });
       files.push(keep);
@@ -825,6 +864,12 @@ async function planMerge(
       mutations.push(mutation);
       recordRewrites(path, input);
     }
+  }
+
+  if (editedExtraRemovals.length && !options.discardChanges) {
+    throw new CliError(
+      `Cannot remove extras with edited files. Review these files or retry with --discard-changes:\n${editedExtraRemovals.map((path) => `  - ${path}`).join('\n')}`,
+    );
   }
 
   const refusal = new Set(conflicts.map(({ path }) => path));

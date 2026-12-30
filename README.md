@@ -31,6 +31,8 @@ emulsify --help
   `emulsify colorway` to list, add, or remove colorways. [System install options](./docs/systems.md#choose-skins-and-colorways)
 - `emulsify theme` and `--themes` remain migration aliases for `emulsify colorway`
   and `--colorways`. [Colorway commands](./docs/cli-reference.md#colorway-list)
+- Opt into a system's tools, guides, or other optional assets during
+  `system install` or with `--extras`. [Choose Extras](./docs/systems.md#choose-extras)
 - System and component reinstalls preserve edits and restore missing files that
   still belong to the installation. Commit `emulsify.lock.json` alongside
   `project.emulsify.json`. [Install lock](./docs/configuration.md#install-lock)

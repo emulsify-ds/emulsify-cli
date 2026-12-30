@@ -106,6 +106,49 @@ it('sorts file paths, records SHA-256 of rewritten contents, and leaves matching
   expect(await fs.readdir(projectRoot)).toEqual(['cta', lockName].sort());
 });
 
+it('reconciles a legacy extra inside a retained component without touching its other files', async () => {
+  const extraFile = 'cta/tool.js';
+  const normalFile = 'cta/template.twig';
+  const extraAsset = {
+    path: extraFile,
+    destinationPath: extraFile,
+    owner: 'extra:tool',
+    kind: 'file' as const,
+  };
+  await write(repositoryRoot, extraFile, 'original');
+  await write(repositoryRoot, normalFile, 'template');
+  await install();
+  const before = await read(lockName);
+  await write(projectRoot, extraFile, 'edited');
+
+  const drop = { items: [], extraAssets: [extraAsset] };
+  await expect(install(drop)).rejects.toThrow(
+    /Cannot remove extras with edited files[\s\S]*cta\/tool\.js/,
+  );
+  expect(await read(lockName)).toBe(before);
+  expect(await read(extraFile)).toBe('edited');
+
+  await install({
+    items: [item(extraFile, extraFile, extraAsset.owner)],
+    extraAssets: [extraAsset],
+  });
+  expect(await read(extraFile)).toBe('edited');
+  expect((await readInstallLock(projectRoot))?.files[extraFile].owners).toEqual(
+    ['extra:tool'],
+  );
+
+  await install({
+    ...drop,
+    uninstallOwners: ['extra:tool'],
+    discardChanges: true,
+  });
+  await expect(read(extraFile)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await read(normalFile)).toBe('template');
+  expect((await readInstallLock(projectRoot))?.installedOwners).toEqual([
+    'component:cta',
+  ]);
+});
+
 it('installs component and structural modules only for the selected skins and reconciles each pair', async () => {
   const air = {
     name: 'air',

@@ -1,4 +1,8 @@
-import type { EmulsifySystem, EmulsifyVariant } from '@emulsify-cli/config';
+import type {
+  EmulsifySystem,
+  EmulsifyVariant,
+  Extras,
+} from '@emulsify-cli/config';
 
 import { Ajv, type ErrorObject } from 'ajv';
 import addFormats from 'ajv-formats';
@@ -130,9 +134,8 @@ function validateDesignNames(
   items: { name: string }[],
   reservedNames: string[],
   location: string,
-  directoryNames = false,
+  { directoryNames = false, seen = new Set<string>() } = {},
 ): ErrorObject[] {
-  const seen = new Set<string>();
   return items.flatMap(({ name }, index) => {
     const path = `${location}/${index}/name`;
     if (directoryNames && !isPortableDirectoryName(name)) {
@@ -224,10 +227,144 @@ function validateColorways(
   return errors;
 }
 
-function validateVariantDesign(
-  { skins, themes, colorways }: EmulsifyVariant,
+function getProtectedExtraDirectories({
+  components,
+  directories,
+  skins,
+  structureImplementations,
+}: EmulsifyVariant): (DesignPath & { label: string })[] {
+  return [
+    ...(directories ?? []).map(({ name, path, destinationPath }) => ({
+      path,
+      destinationPath,
+      label: `general directory ${JSON.stringify(name)}`,
+    })),
+    ...components.flatMap(({ name, structure }) => {
+      const implementation = structureImplementations.find(
+        (item) => item.name === structure,
+      );
+      if (!implementation) return [];
+      const path = posix.join(implementation.directory, name);
+      return [
+        {
+          path,
+          destinationPath: path,
+          label: `component ${JSON.stringify(name)}`,
+        },
+      ];
+    }),
+    ...(skins?.items ?? []).map(({ name, path, destinationPath }) => ({
+      path,
+      destinationPath,
+      label: `skin package ${JSON.stringify(name)}`,
+    })),
+  ];
+}
+
+function coversDirectory(path: string, directory: string): boolean {
+  const normalize = (entry: string) =>
+    posix.normalize(entry).replace(/\/$/, '').normalize('NFC').toLowerCase();
+  const root = normalize(path);
+  const target = normalize(directory);
+  return target === root || target.startsWith(`${root}/`);
+}
+
+function validateExtraAsset(
+  { path, destinationPath = path }: { path: string; destinationPath?: string },
+  location: string,
+  label: string,
+  protectedDirectories: (DesignPath & { label: string })[],
+): ErrorObject[] {
+  const asset = { path, destinationPath };
+  const pathErrors = validateDesignPath(asset, location);
+  if (pathErrors.length > 0) {
+    return pathErrors.map((error) => ({
+      ...error,
+      message: `${label} ${error.message}`,
+    }));
+  }
+  const errors: ErrorObject[] = [];
+  for (const key of ['path', 'destinationPath'] as const) {
+    const covered = protectedDirectories.find((directory) =>
+      coversDirectory(asset[key], directory[key]),
+    );
+    if (covered) {
+      errors.push(
+        designError(
+          `${location}/${key}`,
+          `${label} path ${JSON.stringify(asset[key])} contains or is the ${covered.label}`,
+        ),
+      );
+    }
+  }
+  return errors;
+}
+
+function validateExtras(
+  { groups, items }: Extras,
+  variant: EmulsifyVariant,
   location: string,
 ): ErrorObject[] {
+  const seen = new Set<string>();
+  const reserved = ['all', 'none'];
+  const errors = [
+    ...validateDesignNames(groups, reserved, `${location}/groups`, { seen }),
+    ...validateDesignNames(items, reserved, `${location}/items`, { seen }),
+  ];
+  const groupNames = new Set(groups.map(({ name }) => name));
+  const componentNames = new Set(variant.components.map(({ name }) => name));
+  const protectedDirectories = getProtectedExtraDirectories(variant);
+
+  for (const [index, item] of items.entries()) {
+    const itemLocation = `${location}/items/${index}`;
+    const label = `Extra ${JSON.stringify(item.name)}`;
+    if (!groupNames.has(item.group)) {
+      errors.push(
+        designError(
+          `${itemLocation}/group`,
+          `${label} names an unknown group ${JSON.stringify(item.group)}`,
+        ),
+      );
+    }
+    for (const [dependencyIndex, name] of (item.dependency ?? []).entries()) {
+      if (!componentNames.has(name)) {
+        errors.push(
+          designError(
+            `${itemLocation}/dependency/${dependencyIndex}`,
+            `${label} depends on an unknown component ${JSON.stringify(name)}`,
+          ),
+        );
+      }
+    }
+    if (!(item.directories?.length || item.files?.length)) {
+      errors.push(
+        designError(
+          itemLocation,
+          `${label} must declare at least one file or directory`,
+        ),
+      );
+    }
+    for (const key of ['directories', 'files'] as const) {
+      for (const [assetIndex, asset] of (item[key] ?? []).entries()) {
+        errors.push(
+          ...validateExtraAsset(
+            asset,
+            `${itemLocation}/${key}/${assetIndex}`,
+            label,
+            protectedDirectories,
+          ),
+        );
+      }
+    }
+  }
+  return errors;
+}
+
+function validateVariantDesign(
+  variant: EmulsifyVariant,
+  location: string,
+): ErrorObject[] {
+  const { skins, themes, colorways, extras } = variant;
   const errors: ErrorObject[] = [];
   if (skins) {
     const skinLocation = `${location}/skins/items`;
@@ -245,12 +382,9 @@ function validateVariantDesign(
       );
     }
     errors.push(
-      ...validateDesignNames(
-        skins.items,
-        ['none'],
-        skinLocation,
-        moduleDirectory !== undefined,
-      ),
+      ...validateDesignNames(skins.items, ['none'], skinLocation, {
+        directoryNames: moduleDirectory !== undefined,
+      }),
     );
     if (!names.has(skins.default)) {
       errors.push(
@@ -304,6 +438,9 @@ function validateVariantDesign(
         `${location}/${colorways ? 'colorways' : 'themes'}`,
       ),
     );
+  }
+  if (extras) {
+    errors.push(...validateExtras(extras, variant, `${location}/extras`));
   }
   return errors;
 }

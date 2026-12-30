@@ -33,6 +33,7 @@ jest.mock('@clack/prompts', () => {
     __esModule: true,
     CANCEL_SYMBOL,
     confirm: jest.fn(),
+    groupMultiselect: jest.fn(),
     multiselect: jest.fn(),
     select: jest.fn(),
     text: jest.fn(),
@@ -48,6 +49,7 @@ import type { EmulsifySystem, EmulsifyVariant } from '@emulsify-cli/config';
 import {
   CANCEL_SYMBOL,
   confirm,
+  groupMultiselect,
   multiselect,
   select,
   text,
@@ -1198,7 +1200,7 @@ describe('systemInstall', () => {
     expect(installMock).not.toHaveBeenCalled();
   });
 
-  it('offers labelled skin and colorway choices and reviews the actual selection', async () => {
+  it('offers labelled skins, colorways, and extras and reviews the actual selection', async () => {
     const designedVariant: EmulsifyVariant = {
       ...variant,
       skins: {
@@ -1256,6 +1258,26 @@ describe('systemInstall', () => {
         ],
         rebuild: 'Rebuild the colorway output.',
       },
+      extras: {
+        groups: [{ name: 'demos', label: 'Demos', setup: 'Open the demo.' }],
+        items: [
+          {
+            name: 'demo',
+            group: 'demos',
+            label: 'Demo',
+            description: 'Try the example',
+            dependency: ['card'],
+            files: [{ path: 'optional/demo.md' }],
+          },
+          {
+            name: 'reference',
+            group: 'demos',
+            label: 'Reference',
+            description: 'Read the reference',
+            files: [{ path: 'optional/reference.md' }],
+          },
+        ],
+      },
     };
     getJsonFromCachedFileMock.mockResolvedValueOnce({
       ...system,
@@ -1265,6 +1287,7 @@ describe('systemInstall', () => {
     queueBuiltInWizard();
     selectMock.mockResolvedValueOnce('air');
     jest.mocked(multiselect).mockResolvedValueOnce(['night']);
+    jest.mocked(groupMultiselect).mockResolvedValueOnce(['demo', 'reference']);
 
     await systemInstall(undefined, {});
 
@@ -1290,13 +1313,34 @@ describe('systemInstall', () => {
       initialValues: ['dawn', 'night'],
       required: false,
     });
+    expect(groupMultiselect).toHaveBeenCalledWith({
+      message: 'Which extras?',
+      options: {
+        Demos: [
+          { value: 'demo', label: 'Demo', hint: 'Try the example' },
+          {
+            value: 'reference',
+            label: 'Reference',
+            hint: 'Read the reference',
+          },
+        ],
+      },
+      initialValues: [],
+      required: false,
+    });
     expect(noteMock).toHaveBeenCalledWith(
       expect.stringMatching(
-        /Skin +Air \(extends Classic\)[\s\S]*Colorways +Night/u,
+        /Skin +Air \(extends Classic\)[\s\S]*Colorways +Night[\s\S]*Extras +Demo, Reference[\s\S]*2 components/u,
       ),
       'Review',
     );
-    expect(logMock).toHaveBeenCalledWith('info', wizardStep(6, 6));
+    expect(logMock).toHaveBeenCalledWith('info', wizardStep(7, 7));
+    expect(
+      logMock.mock.calls.filter(([, message]) => message === 'Open the demo.'),
+    ).toHaveLength(1);
+    expect(
+      noteMock.mock.calls.find(([, title]) => title === 'Review')?.[0],
+    ).not.toContain('optional/demo.md');
     expect(logMock).toHaveBeenCalledWith(
       'info',
       'Rebuild the colorway output.',
@@ -1306,10 +1350,13 @@ describe('systemInstall', () => {
       installMock.mock.calls[0][0].items.map(({ owner }) => owner),
     ).toEqual([
       'component:button',
+      'component:card',
       'skin:classic',
       'skin:air',
       'colorway-shared',
       'colorway:night',
+      'extra:demo',
+      'extra:reference',
     ]);
   });
 
