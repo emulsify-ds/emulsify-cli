@@ -44,8 +44,15 @@ export function selectSystemComponents(
   const requiredNames = variantConf.components
     .filter(({ required }) => required === true)
     .map(({ name }) => name);
+  return resolveComponents(variantConf, [...requiredNames, ...dependencies]);
+}
+
+export function resolveComponents(
+  variantConf: EmulsifyVariant,
+  names: string[],
+): SystemComponent[] {
   const selectedNames = uniqueInOrder(
-    [...requiredNames, ...dependencies].flatMap((name) =>
+    names.flatMap((name) =>
       buildComponentDependencyList(variantConf.components, name),
     ),
   );

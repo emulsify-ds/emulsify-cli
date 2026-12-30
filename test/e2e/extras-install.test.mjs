@@ -101,6 +101,14 @@ for (const [name, flags, selected] of [
     const root = writeProjectConfig(`extras-${name}`);
     const output = install(root, flags);
     assertSelection(root, selected);
+    if (flags.includes('--extras')) {
+      assert.doesNotMatch(output, /Optional extras:/);
+    } else {
+      assert.equal(
+        output.trimEnd().split('\n').at(-1),
+        'Optional extras: Authoring tools (2), Library guides (1). Run "emulsify extra list".',
+      );
+    }
 
     const hasGuide = selected.includes('reference-guide');
     const needsCarousel = hasGuide || flags.includes('--all');
@@ -146,7 +154,10 @@ test('reports unknown extras and refuses explicit selections on variants without
   );
   assert.match(noDeclaration, /does not declare extras/);
   assert.deepEqual(projectSnapshot(root), beforeInstall);
-  install(root, ['--variant', 'drupal']);
+  assert.doesNotMatch(
+    install(root, ['--variant', 'drupal']),
+    /Optional extras:/,
+  );
   assert.deepEqual(lock(root).files, {});
   assert.equal(config(root).variant.platform, 'drupal');
 });
@@ -192,7 +203,10 @@ test('reinstall updates the selected extra without inferring a sibling from a sh
   assert.equal(read(root, first), 'first builder\n');
   detach(root);
 
-  install(root, [], 0, 'extras-upgrade');
+  assert.doesNotMatch(
+    install(root, [], 0, 'extras-upgrade'),
+    /Optional extras:/,
+  );
   assertSelection(root, ['first-builder']);
   assert.equal(read(root, first), 'updated first builder\n');
   assert.equal(config(root).system.checkout, 'extras-upgrade');
@@ -301,6 +315,7 @@ test(
   () => {
     const root = writeProjectConfig('extras-guided');
     const fresh = guidedInstall(root);
+    assert.doesNotMatch(fresh, /Optional extras:/);
     assert.match(
       fresh,
       /Which colorways\?[\s\S]*Step 7 of 8[\s\S]*Which extras\?/,

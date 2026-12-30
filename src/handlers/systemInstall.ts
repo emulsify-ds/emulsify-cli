@@ -79,6 +79,8 @@ import {
 } from '../util/system/variantDesign.js';
 import {
   getExtraAssets,
+  getExtraGroups,
+  getExtraSetup,
   selectExtras,
   type ExtraItem,
 } from '../util/system/variantExtras.js';
@@ -583,9 +585,7 @@ async function promptForExtras(
     string,
     { value: string; label: string; hint: string }[]
   >();
-  for (const { name, label } of extras.groups) {
-    const items = extras.items.filter(({ group }) => group === name);
-    if (!items.length) continue;
+  for (const { label, items } of getExtraGroups(extras)) {
     groups.set(label, [
       ...(groups.get(label) ?? []),
       ...items.map((item) => ({
@@ -1110,9 +1110,9 @@ export default async function systemInstall(
     if (existsSync(hookPath)) {
       await executeScript(hookPath);
     }
-    const installedGroups = new Set(extras.map(({ group }) => group));
-    for (const { name, setup } of variantConf.extras?.groups ?? []) {
-      if (setup && installedGroups.has(name)) log('info', setup);
+    if (variantConf.extras) {
+      for (const setup of getExtraSetup(variantConf.extras, extras))
+        log('info', setup);
     }
   } catch (e) {
     if (e instanceof CliError) throw e;
@@ -1123,6 +1123,18 @@ export default async function systemInstall(
 
   // Name the component set that was installed: a system can offer several, and
   // which one landed is the thing a person needs to know afterwards.
-  const summary = `${systemLabel} installed  ·  ${variantConf.platform} component set`;
-  return added ? `${summary}  ·  ${formatAddedNpmPackages(added)}` : summary;
+  let summary = `${systemLabel} installed  ·  ${variantConf.platform} component set`;
+  if (added) summary += `  ·  ${formatAddedNpmPackages(added)}`;
+  if (
+    !guidedInstall &&
+    options.extras === undefined &&
+    !extras.length &&
+    variantConf.extras?.items.length
+  ) {
+    const groups = getExtraGroups(variantConf.extras)
+      .map(({ label, items }) => `${label} (${items.length})`)
+      .join(', ');
+    summary += `\nOptional extras: ${groups}. Run "emulsify extra list".`;
+  }
+  return summary;
 }

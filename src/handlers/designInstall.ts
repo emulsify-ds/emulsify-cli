@@ -7,6 +7,7 @@ import safeResolveWithin from '../util/fs/safeResolveWithin.js';
 import {
   readInstallLock,
   runInstallTransaction,
+  type ProjectWrite,
 } from '../util/project/installTransaction.js';
 import {
   getInstallRepositoryRoot,
@@ -39,18 +40,18 @@ export async function loadDesignContext(action: string) {
     checkout,
   );
   const lock = await readInstallLock(projectRoot);
-  const installedOwners = new Set(
+  const systemLock =
     lock &&
-      normalizeRepositoryUrl(lock.repository) ===
-        normalizeRepositoryUrl(repository)
-      ? lock.installedOwners
-      : [],
-  );
+    normalizeRepositoryUrl(lock.repository) ===
+      normalizeRepositoryUrl(repository)
+      ? lock
+      : undefined;
   return {
     ...context,
     configPath: configPath!,
     configContents,
-    installedOwners,
+    systemLock,
+    installedOwners: new Set(systemLock?.installedOwners),
     transaction: {
       projectRoot,
       repositoryRoot,
@@ -101,20 +102,35 @@ export async function installDesignAssets(
   context: DesignContext,
   assets: DesignAsset[],
   installOwners: string[],
-  { discardChanges, yes }: DesignInstallOptions,
-  skins?: SkinItem[],
+  {
+    discardChanges,
+    yes,
+    components = [],
+    npmWrite,
+  }: DesignInstallOptions & {
+    components?: string[];
+    npmWrite?: ProjectWrite;
+  },
+  addedSkins?: SkinItem[],
 ): Promise<boolean> {
   const { repositoryRoot } = context.transaction;
   const colorways = getVariantColorways(context.variantConf);
+  const skinModules = addedSkins
+    ? { skins: addedSkins, moduleOwners: [...context.installedOwners] }
+    : {
+        skins: context.variantConf.skins?.items.filter(({ name }) =>
+          context.installedOwners.has(`skin:${name}`),
+        ),
+      };
   const report = await runInstallTransaction({
     ...context.transaction,
     items: planCachedInstall(
       repositoryRoot,
       context.configPath,
       context.variantConf,
-      [],
+      components,
       assets,
-      skins && { skins, moduleOwners: [...context.installedOwners] },
+      skinModules,
     ),
     installOwners,
     ...(installOwners.includes('colorway-shared') && colorways
@@ -122,7 +138,10 @@ export async function installDesignAssets(
       : {}),
     discardChanges,
     confirmDiscard: (files) => confirmDiscardFiles(files, yes),
-    projectWrites: guardDesignConfig(context),
+    projectWrites: [
+      ...guardDesignConfig(context),
+      ...(npmWrite ? [npmWrite] : []),
+    ],
   });
   if (report.cancelled) return false;
 
