@@ -258,6 +258,32 @@ it('installs component and structural modules only for the selected skins and re
   await expect(read(otherModule)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
+it('adopts a matching incoming file without rewriting it or asking to discard it', async () => {
+  const path = 'cta/version.txt';
+  await write(repositoryRoot, path, 'one');
+  await install();
+  const original = await read(lockName);
+  await write(projectRoot, path, 'two');
+  await write(repositoryRoot, path, 'two');
+  const confirmDiscard = jest.fn();
+  const options = { discardChanges: true, confirmDiscard, checkout: 'v2' };
+  const preview = await install({ ...options, dryRun: true });
+  expect(preview.files).toMatchObject([{ path, action: 'skip' }]);
+  expect(await read(lockName)).toBe(original);
+  rename.mockClear();
+  expect((await install(options)).files).toEqual(preview.files);
+  expect(confirmDiscard).not.toHaveBeenCalled();
+  expect(rename.mock.calls.map(([, to]) => to)).toEqual([
+    join(projectRoot, lockName),
+  ]);
+  expect((await readInstallLock(projectRoot))?.files[path].sha256).toBe(
+    createHash('sha256').update('two').digest('hex'),
+  );
+  await write(repositoryRoot, path, 'three');
+  await install();
+  expect(await read(path)).toBe('three');
+});
+
 it('uses the same dry-run decisions for changed, missing, new, matching, and removed files', async () => {
   for (const name of [
     'edited.twig',

@@ -29,6 +29,23 @@ function snapshot(root) {
     });
 }
 
+function writeStarterFile(root) {
+  const original = 'starter font\n';
+  put(root, firstFile, original);
+  put(
+    root,
+    'emulsify.lock.json',
+    JSON.stringify({
+      repository: 'https://example.test/starter.git',
+      checkout: 'main',
+      installedOwners: [],
+      files: {
+        [firstFile]: { sha256: hash('sha256', original), owners: [] },
+      },
+    }),
+  );
+}
+
 function interrupt(root, signal, target = firstFile) {
   const { cli, environment, repository } = designFixtureContext();
   const result = spawnSync(
@@ -71,22 +88,7 @@ for (const [signal, code] of [
     posixOnly,
     () => {
       const root = writeProjectConfig(`stop-${signal.toLowerCase()}`);
-      if (signal === 'SIGINT') {
-        const original = 'starter font\n';
-        put(root, firstFile, original);
-        put(
-          root,
-          'emulsify.lock.json',
-          JSON.stringify({
-            repository: 'https://example.test/starter.git',
-            checkout: 'main',
-            installedOwners: [],
-            files: {
-              [firstFile]: { sha256: hash('sha256', original), owners: [] },
-            },
-          }),
-        );
-      }
+      if (signal === 'SIGINT') writeStarterFile(root);
       const before = snapshot(root);
       const result = interrupt(root, signal);
       assert.equal(result.status, code, result.stdout + result.stderr);
@@ -115,6 +117,7 @@ for (const target of [firstFile, 'project.emulsify.json']) {
       const root = writeProjectConfig(
         target === firstFile ? 'killed' : 'killed-config',
       );
+      if (target === firstFile) writeStarterFile(root);
       const control = root + '-control';
       cpSync(root, control, { recursive: true });
       installSystem(control);
@@ -125,6 +128,7 @@ for (const target of [firstFile, 'project.emulsify.json']) {
 
       const output = installSystem(root);
       assert.match(output, /earlier install stopped before it finished/i);
+      assert.match(output, /0 kept/);
       assert.deepEqual(snapshot(root), snapshot(control));
     },
   );

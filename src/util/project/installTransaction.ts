@@ -840,7 +840,9 @@ async function planMerge(
       migrationDeletes.push({ path: legacyTarget, before });
       const migration = { from: legacy, kind };
       const unchanged =
-        input && before.signature === (entry?.sha256 ?? input.sha256);
+        input &&
+        (before.signature === input.sha256 ||
+          before.signature === entry?.sha256);
       if (unchanged) {
         mutations.push({
           path: target,
@@ -925,9 +927,11 @@ async function planMerge(
     const current = await snapshot(projectRoot, target);
     const currentHash =
       current?.kind === 'file' ? current.signature : undefined;
-    const baseline = entry?.sha256 ?? input?.sha256;
+    // A previous install may have landed this file before it committed the lock.
     const changed =
-      !!current && (currentHash === undefined || currentHash !== baseline);
+      !!current &&
+      (currentHash === undefined ||
+        (currentHash !== input?.sha256 && currentHash !== entry?.sha256));
     const from = input?.source;
     const mutation = { path: target, before: current, staged: input?.staged };
     const updated = input && {
