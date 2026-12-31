@@ -9,7 +9,7 @@ updates:
         dependency-type: development
         update-types: [minor, patch]
     ignore:
-      # Jest 30.5.2 raises the full npm audit count from 44 to 53.
+      # Jest 30.5.2 adds audit findings. See the comparisons in docs/development.md.
       - dependency-name: jest
       # ts-jest 29 requires TypeScript below 7.
       - dependency-name: typescript
