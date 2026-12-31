@@ -4,6 +4,9 @@ jest.mock('../util/fs/loadJsonFile', () => jest.fn());
 jest.mock('../util/fs/writeToJsonFile', () => jest.fn());
 jest.mock('../util/fs/executeScript', () => jest.fn());
 jest.mock('../util/project/installDependencies', () => jest.fn());
+jest.mock('../util/project/installTransaction', () => ({
+  writeStarterLock: jest.fn(),
+}));
 jest.mock('../lib/session', () => ({
   markSessionMayHaveChanges: jest.fn(),
   note: jest.fn(),
@@ -29,6 +32,7 @@ import log from '../lib/log.js';
 import { CANCEL_SYMBOL, select, text } from '@clack/prompts';
 import { note, onAbort, spinner } from '../lib/session.js';
 import installDependencies from '../util/project/installDependencies.js';
+import { writeStarterLock } from '../util/project/installTransaction.js';
 import getPlatformInfo from '../util/platform/getPlatformInfo.js';
 import loadJsonFile from '../util/fs/loadJsonFile.js';
 import writeToJsonFile from '../util/fs/writeToJsonFile.js';
@@ -60,6 +64,9 @@ const mkdirMock = (fs.promises.mkdir as jest.Mock).mockResolvedValue(undefined);
 const rmMock = (fs.promises.rm as jest.Mock).mockReturnValue(true);
 const rmSyncMock = jest.mocked(fs.rmSync);
 const gitCloneMock = git().clone as jest.Mock;
+const starterCommit = 'b'.repeat(40);
+const revparse = jest.mocked(git().revparse);
+const recordFiles = jest.mocked(writeStarterLock);
 const shallow = {
   '--depth': 1,
   '--single-branch': null,
@@ -112,6 +119,8 @@ describe('init', () => {
   beforeEach(() => {
     logMock.mockClear();
     gitCloneMock.mockClear();
+    revparse.mockClear().mockResolvedValue(starterCommit + '\n');
+    recordFiles.mockClear();
     existsSyncMock.mockClear();
     mkdirMock.mockClear();
     rmMock.mockClear();
@@ -627,6 +636,41 @@ describe('init', () => {
       `Unable to initialize project while executing the starter init hook: Error: hook failed. Removed the incomplete target "${defaultTarget}".`,
     );
     expect(executeScriptMock).toHaveBeenCalledWith(defaultInitHookPath);
+    expect(rmMock).toHaveBeenCalledWith(defaultTarget, {
+      recursive: true,
+      force: true,
+    });
+  });
+
+  it('records the cloned commit and the files left by the hook before removing Git metadata', async () => {
+    const starter = 'https://example.test/starter.git';
+    existsSyncMock.mockReturnValueOnce(false).mockReturnValueOnce(true);
+    await init('cornflake', root, { starter, checkout: 'main' });
+
+    expect(git).toHaveBeenCalledWith({
+      baseDir: defaultTarget,
+      trimmed: false,
+    });
+    expect(revparse).toHaveBeenCalledWith(['HEAD']);
+    expect(recordFiles).toHaveBeenCalledWith(
+      defaultTarget,
+      starter,
+      starterCommit,
+      git(),
+    );
+    const [hook] = executeScriptMock.mock.invocationCallOrder;
+    const [record] = recordFiles.mock.invocationCallOrder;
+    expect(revparse.mock.invocationCallOrder[0]).toBeLessThan(hook);
+    expect(hook).toBeLessThan(record);
+    expect(record).toBeLessThan(rmMock.mock.invocationCallOrder[0]);
+  });
+
+  it('removes the entire incomplete target if recording starter files fails', async () => {
+    recordFiles.mockRejectedValueOnce(new Error('lock write failed'));
+    await expect(init('cornflake')).rejects.toThrow(
+      `Unable to initialize project while recording starter files: Error: lock write failed. Removed the incomplete target "${defaultTarget}".`,
+    );
+    expect(rmMock).toHaveBeenCalledTimes(1);
     expect(rmMock).toHaveBeenCalledWith(defaultTarget, {
       recursive: true,
       force: true,
