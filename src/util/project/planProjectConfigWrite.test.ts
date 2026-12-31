@@ -27,7 +27,7 @@ it('plans a content guard or a scoped config update', async () => {
   ).resolves.toEqual({
     path,
     expectedContents: source,
-    contents: JSON.stringify({ ...config, system }, null, 2),
+    contents: JSON.stringify({ ...config, system }, null, 2) + '\n',
   });
 });
 

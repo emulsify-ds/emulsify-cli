@@ -177,7 +177,7 @@ test('upgrade relocates tracked legacy modules, preserves project edits, and is 
   const repeated = install(root, flags);
   assert.match(
     repeated,
-    /0 replaced, 2 kept, 0 restored, \d+ skipped, 0 deleted/,
+    /0 added, 0 updated, 2 kept, 0 restored, \d+ unchanged, 0 deleted/,
   );
   assert.equal(read(root, lockPath), retainedLock);
   assert.equal(read(root, canonicalPath), '// project accordion skin edit\n');

@@ -1087,6 +1087,7 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
     assert.equal(init.status, 0, commandFailure('init', init));
     const root = join(projectsRoot, 'starter-files');
     const read = (path) => readFileSync(join(root, path), 'utf8');
+    assert.match(read('project.emulsify.json'), /\}\n$/u);
     const starter = JSON.parse(read('emulsify.lock.json'));
     assert.equal(starter.repository, repository);
     assert.equal(starter.checkout, git(source, ['rev-parse', 'HEAD']));
@@ -1114,7 +1115,10 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
       '--skip-npm',
     ]);
     assert.equal(install.status, 0, commandFailure('system install', install));
-    assert.match(install.stdout, /1 kept/);
+    assert.match(
+      install.stdout,
+      /Files: 1 added, 1 updated, 1 kept, 0 restored, 0 unchanged, 0 deleted\./u,
+    );
     assert.equal(read(untouched), 'button fixture\n');
     assert.equal(read(edited), 'project slider\n');
     const installed = JSON.parse(read('emulsify.lock.json'));
@@ -1346,7 +1350,7 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
         );
         assert.match(
           componentInstall.stdout,
-          /0 replaced, 1 kept, 1 restored, 0 skipped/u,
+          /0 added, 0 updated, 1 kept, 1 restored, 0 unchanged/u,
         );
         assert.equal(
           readFileSync(join(root, componentTwig), 'utf8'),
@@ -1724,7 +1728,10 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
       0,
       commandFailure('reinstall after npm failure', retry),
     );
-    assert.match(retry.stdout, /0 replaced, 0 kept, 0 restored, 1 skipped/u);
+    assert.match(
+      retry.stdout,
+      /0 added, 0 updated, 0 kept, 0 restored, 1 unchanged/u,
+    );
   });
 
   test('adds sorted npm packages and invokes npm once from the project root', () => {

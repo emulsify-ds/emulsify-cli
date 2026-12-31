@@ -1,6 +1,7 @@
 import { promises as fs } from 'fs';
 import { randomUUID } from 'crypto';
 import { basename, dirname, join } from 'path';
+import { EMULSIFY_PROJECT_CONFIG_FILE } from '../../lib/constants.js';
 import { markSessionMayHaveChanges } from '../../lib/session.js';
 
 function createTemporaryPath(path: string): string {
@@ -25,7 +26,9 @@ export default async function writeToJsonFile<Json>(
   const temporaryPath = createTemporaryPath(path);
 
   try {
-    const contents = JSON.stringify(json, null, 2);
+    const contents =
+      JSON.stringify(json, null, 2) +
+      (basename(path) === EMULSIFY_PROJECT_CONFIG_FILE ? '\n' : '');
     markSessionMayHaveChanges();
     await fs.writeFile(temporaryPath, contents, {
       encoding: 'utf-8',

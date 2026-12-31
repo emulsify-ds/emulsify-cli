@@ -371,6 +371,20 @@ is an incoming file to compare. Components still offered by the variant stay
 installed when reinstalling only essentials. The new skin and colorway selection
 determines which previously installed design files are eligible for removal.
 
+The report separates new files from updates to existing files. For example,
+a second install with the same selections and no local changes might print:
+
+```text
+Files: 0 added, 0 updated, 0 kept, 0 restored, 814 unchanged, 0 deleted.
+```
+
+A file that already matches the incoming copy counts as unchanged, even if
+its recorded hash differs. The CLI updates the hash without rewriting the
+file. If a system changes only the case of a path, such as `Icon.svg` to
+`icon.svg`, the CLI renames it and moves its lock entry. Local edits follow
+the rename. If both names refer to separate files, resolve the conflict and
+retry.
+
 For a reinstall of the same system, a colorway file's `legacyDestinationPath`
 can move it to its new `destinationPath`. Unchanged files receive the incoming
 copy. Edited files move with their bytes and their last installed hash, and
@@ -400,6 +414,22 @@ and dependency edits to `package.json`, before running npm or the project's
 install hook. A failure during the file install rolls those changes back. If
 the subsequent npm command fails, run `npm install --ignore-scripts` in the
 project root to finish installing packages.
+
+### Interrupted installs
+
+If you press Ctrl-C before the CLI commits the lock, it restores the project
+and exits with status 130. SIGTERM and SIGHUP do the same with status 143
+and 129 respectively. A second Ctrl-C won't interrupt the rollback. Wait for
+`Stopped before the install finished. Your project is unchanged.` and retry.
+Once the lock is in place, the file install is complete.
+
+A hard stop such as SIGKILL leaves no opportunity to roll back. Run the
+same command with the same options again on the same computer. The CLI
+[checks the previous installer](./configuration.md#install-lock), cleans up
+its staging folders and finishes the install. If the system is already
+configured, check the install report and use `emulsify system detach`
+before reinstalling. If the process stopped after updating `package.json`,
+run `npm install --ignore-scripts` to finish installing dependencies.
 
 ## Author A Standalone System
 

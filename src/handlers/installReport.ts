@@ -32,7 +32,22 @@ export function logInstallReport(
   files: InstallFileChange[],
   { dryRun = false }: { dryRun?: boolean } = {},
 ): void {
-  const counts = { replace: 0, keep: 0, restore: 0, skip: 0, delete: 0 };
+  const counts = {
+    add: 0,
+    replace: 0,
+    keep: 0,
+    restore: 0,
+    skip: 0,
+    delete: 0,
+  };
+  const labels = {
+    add: 'Add',
+    replace: 'Update',
+    keep: 'Keep',
+    restore: 'Restore',
+    skip: 'Unchanged',
+    delete: 'Delete',
+  };
   for (const { action, path, source, migration } of files) {
     counts[action]++;
     if (migration) {
@@ -52,12 +67,11 @@ export function logInstallReport(
             ? ` (system copy: ${source})`
             : ' (no incoming system copy)'
           : '';
-      const label = action.charAt(0).toUpperCase() + action.slice(1);
-      log('info', `${label} ${path}${comparison}`);
+      log('info', `${labels[action]} ${path}${comparison}`);
     }
   }
   log(
     'info',
-    `Files: ${counts.replace} replaced, ${counts.keep} kept, ${counts.restore} restored, ${counts.skip} skipped, ${counts.delete} deleted.`,
+    `Files: ${counts.add} added, ${counts.replace} updated, ${counts.keep} kept, ${counts.restore} restored, ${counts.skip} unchanged, ${counts.delete} deleted.`,
   );
 }

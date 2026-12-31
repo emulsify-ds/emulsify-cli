@@ -60,7 +60,7 @@ export type InstallItem = {
 };
 
 export type InstallFileChange = {
-  action: 'replace' | 'keep' | 'restore' | 'skip' | 'delete';
+  action: 'add' | 'replace' | 'keep' | 'restore' | 'skip' | 'delete';
   path: string;
   source?: string;
   migration?: { from: string; collision?: true; kind?: 'skin module' };
@@ -1084,9 +1084,11 @@ async function planMerge(
     const action =
       currentHash === input.sha256
         ? 'skip'
-        : !current && entry
-          ? 'restore'
-          : 'replace';
+        : current
+          ? 'replace'
+          : entry
+            ? 'restore'
+            : 'add';
     files.push({
       action: action === 'skip' && renamed.has(path) ? 'replace' : action,
       path,

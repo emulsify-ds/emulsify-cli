@@ -396,7 +396,7 @@ it('uses the same dry-run decisions for changed, missing, new, matching, and rem
     ['cta/local.txt', 'keep'],
     ['cta/matching.txt', 'skip'],
     ['cta/missing.txt', 'restore'],
-    ['cta/new.txt', 'replace'],
+    ['cta/new.txt', 'add'],
     ['cta/old.txt', 'delete'],
     ['cta/removed-local.txt', 'keep'],
     ['cta/replace.txt', 'replace'],
@@ -1050,7 +1050,7 @@ it('requires declared directories and files to match the cached source shape', a
       items: [{ ...item('skin'), kind: 'directory' }],
     }),
   ).resolves.toMatchObject({
-    files: [{ action: 'replace', path: 'skin/skin.json' }],
+    files: [{ action: 'add', path: 'skin/skin.json' }],
   });
 });
 
@@ -1089,7 +1089,7 @@ it('warns on staging cleanup failure after an install has committed', async () =
   await write(repositoryRoot, 'cta/file.txt', 'system version');
   rm.mockRejectedValueOnce(new Error('staging cleanup failed'));
   await expect(install()).resolves.toMatchObject({
-    files: [{ action: 'replace', path: 'cta/file.txt' }],
+    files: [{ action: 'add', path: 'cta/file.txt' }],
   });
   expect(await read('cta/file.txt')).toBe('system version');
   expect(await readInstallLock(projectRoot)).toBeDefined();
