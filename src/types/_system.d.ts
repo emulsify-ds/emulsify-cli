@@ -110,7 +110,7 @@ export type ColorwayFiles = {
    */
   destinationPath: string;
   /**
-   * Relative path within the system repository or project root.
+   * Previous project-relative destination of this file.
    */
   legacyDestinationPath?: string;
   [k: string]: unknown;
@@ -121,7 +121,7 @@ export type ExtraAssets = {
    */
   path: string;
   /**
-   * Relative path within the system repository or project root.
+   * Project-relative destination, defaulting to path.
    */
   destinationPath?: string;
   [k: string]: unknown;
@@ -171,21 +171,22 @@ export interface EmulsifySystem {
      * Platform compatibility expression for a variant. Accepts a concrete platform or multiple concrete platforms joined by ' || '.
      */
     platform:
+      /**
+       * Concrete platform Emulsify is being used within.
+       */
       | ('none' | 'drupal' | 'wordpress')
-      | (
-          | 'none || drupal'
-          | 'none || wordpress'
-          | 'drupal || none'
-          | 'drupal || wordpress'
-          | 'wordpress || none'
-          | 'wordpress || drupal'
-          | 'none || drupal || wordpress'
-          | 'none || wordpress || drupal'
-          | 'drupal || none || wordpress'
-          | 'drupal || wordpress || none'
-          | 'wordpress || none || drupal'
-          | 'wordpress || drupal || none'
-        );
+      | 'none || drupal'
+      | 'none || wordpress'
+      | 'drupal || none'
+      | 'drupal || wordpress'
+      | 'wordpress || none'
+      | 'wordpress || drupal'
+      | 'none || drupal || wordpress'
+      | 'none || wordpress || drupal'
+      | 'drupal || none || wordpress'
+      | 'drupal || wordpress || none'
+      | 'wordpress || none || drupal'
+      | 'wordpress || drupal || none';
     structureImplementations: StructureImplementations;
     components: Components;
     directories?: Directories;

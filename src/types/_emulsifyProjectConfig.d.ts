@@ -32,7 +32,11 @@ export interface EmulsifyProjectConfiguration {
     /**
      * Name of the platform Emulsify is being used within.
      */
-    platform: 'none' | 'drupal' | 'wordpress';
+    platform:
+      /**
+       * Concrete platform Emulsify is being used within.
+       */
+      'none' | 'drupal' | 'wordpress';
     /**
      * Name of the project, such as 'Carmen Sandiego'.
      */
@@ -132,21 +136,22 @@ export interface EmulsifyProjectConfiguration {
      * Platform compatibility expression for a variant. Accepts a concrete platform or multiple concrete platforms joined by ' || '.
      */
     platform:
+      /**
+       * Concrete platform Emulsify is being used within.
+       */
       | ('none' | 'drupal' | 'wordpress')
-      | (
-          | 'none || drupal'
-          | 'none || wordpress'
-          | 'drupal || none'
-          | 'drupal || wordpress'
-          | 'wordpress || none'
-          | 'wordpress || drupal'
-          | 'none || drupal || wordpress'
-          | 'none || wordpress || drupal'
-          | 'drupal || none || wordpress'
-          | 'drupal || wordpress || none'
-          | 'wordpress || none || drupal'
-          | 'wordpress || drupal || none'
-        );
+      | 'none || drupal'
+      | 'none || wordpress'
+      | 'drupal || none'
+      | 'drupal || wordpress'
+      | 'wordpress || none'
+      | 'wordpress || drupal'
+      | 'none || drupal || wordpress'
+      | 'none || wordpress || drupal'
+      | 'drupal || none || wordpress'
+      | 'drupal || wordpress || none'
+      | 'wordpress || none || drupal'
+      | 'wordpress || drupal || none';
     structureImplementations: StructureImplementations;
     /**
      * Git repository containing the system this project is utilizing

@@ -10,20 +10,18 @@
  */
 export type PlatformExpression =
   | Platform
-  | (
-      | 'none || drupal'
-      | 'none || wordpress'
-      | 'drupal || none'
-      | 'drupal || wordpress'
-      | 'wordpress || none'
-      | 'wordpress || drupal'
-      | 'none || drupal || wordpress'
-      | 'none || wordpress || drupal'
-      | 'drupal || none || wordpress'
-      | 'drupal || wordpress || none'
-      | 'wordpress || none || drupal'
-      | 'wordpress || drupal || none'
-    );
+  | 'none || drupal'
+  | 'none || wordpress'
+  | 'drupal || none'
+  | 'drupal || wordpress'
+  | 'wordpress || none'
+  | 'wordpress || drupal'
+  | 'none || drupal || wordpress'
+  | 'none || wordpress || drupal'
+  | 'drupal || none || wordpress'
+  | 'drupal || wordpress || none'
+  | 'wordpress || none || drupal'
+  | 'wordpress || drupal || none';
 /**
  * Concrete platform Emulsify is being used within.
  */
@@ -135,17 +133,17 @@ export type ColorwayFiles = {
   path: DesignPath;
   destinationPath: DesignPath;
   /**
-   * Relative path within the system repository or project root.
+   * Previous project-relative destination of this file.
    */
-  legacyDestinationPath?: string;
+  legacyDestinationPath?: DesignPath;
   [k: string]: unknown;
 }[];
 export type ExtraAssets = {
   path: DesignPath;
   /**
-   * Relative path within the system repository or project root.
+   * Project-relative destination, defaulting to path.
    */
-  destinationPath?: string;
+  destinationPath?: DesignPath;
   [k: string]: unknown;
 }[];
 
