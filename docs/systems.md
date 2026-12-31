@@ -250,6 +250,17 @@ Omit `--variant` to use automatic platform compatibility selection. Pass it to s
 
 Prefer tags or commit hashes for `--checkout` so subsequent installs use the same system version.
 
+### Checkout And Cache
+
+`system install` and `init` use `git clone --depth 1 --single-branch` for a
+branch or tag. This downloads the selected revision without its history.
+For a commit ID, the CLI clones the full repository and checks out the
+requested commit, which can be older than the current branch tip.
+
+The [system cache](./hooks-and-cache.md#cache-reuse) keeps separate entries
+for each checkout. The CLI can reuse existing full clones. You do not need
+to clear the cache after upgrading.
+
 ## Non-Interactive Installation
 
 Every prompt is gated behind an interactive TTY. Bare `system install` fails

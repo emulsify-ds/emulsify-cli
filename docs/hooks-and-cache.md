@@ -45,6 +45,12 @@ Use this hook for setup that must happen after a system has populated project fi
 
 ## Local Cache
 
+Both `init` and `system install` clone only the tip of a requested branch
+or tag with `--depth 1 --single-branch`. The same applies to the starter's
+default branch. A commit ID can point further back in history, so the CLI
+clones the full repository and checks out that commit. Existing full clones
+in the system cache remain usable.
+
 System repositories are cloned into the Emulsify cache directory:
 
 ```text

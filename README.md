@@ -29,6 +29,8 @@ emulsify --help
 - `system install` checks the system's [package requirements](./docs/systems.md#package-requirements)
   before changing the project. If a version is incompatible, the CLI prints
   the npm command to fix it and explains how to choose an earlier system.
+- `init` and `system install` download only the requested branch or tag at
+  depth one. Commit IDs still get a [full clone](./docs/systems.md#checkout-and-cache).
 - Choose a skin and colorways during `system install` with `--skin` and
   `--colorways`. Use `emulsify skin` to switch or manage installed skins and
   `emulsify colorway` to list, add, or remove colorways. [System install options](./docs/systems.md#choose-skins-and-colorways)

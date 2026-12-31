@@ -31,6 +31,11 @@ const getRemotesMock = gitMock.getRemotes as jest.Mock;
 const listRemoteMock = gitMock.listRemote as jest.Mock;
 const envMock = gitMock.env as jest.Mock;
 const revparseMock = gitMock.revparse as jest.Mock;
+const shallow = {
+  '--depth': 1,
+  '--single-branch': null,
+  '--no-local': null,
+};
 
 const projectPath = resolve('fixtures', 'emulsify');
 const cloneOptions = {
@@ -112,6 +117,7 @@ describe('cloneIntoCache', () => {
       normalizedRepository,
       temporaryDestination,
       {
+        ...shallow,
         '--branch': 'branch-name',
       },
     );
@@ -605,6 +611,64 @@ describe('cloneIntoCache', () => {
     expect(gitCloneMock).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['v2.0.0', 'refs/tags/v2.0.0', 'refs/heads/release'])(
+    'clones only the requested ref %s',
+    async (checkout) => {
+      await cloneIntoCache('systems', ['cornflake'])({
+        ...cloneOptions,
+        checkout,
+      });
+      expect(gitCloneMock).toHaveBeenCalledWith(
+        normalizedRepository,
+        expect.any(String),
+        { ...shallow, '--branch': checkout.split('/').at(-1) },
+      );
+      expect(listRemoteMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps hexadecimal branch and tag names shallow', async () => {
+    listRemoteMock.mockResolvedValueOnce('resolved-ref\trefs/tags/2026\n');
+    await cloneIntoCache('systems', ['cornflake'])({
+      ...cloneOptions,
+      checkout: '2026',
+    });
+    expect(gitCloneMock).toHaveBeenCalledWith(
+      normalizedRepository,
+      expect.any(String),
+      {
+        ...shallow,
+        '--branch': '2026',
+      },
+    );
+    expect(gitMock.checkout).not.toHaveBeenCalled();
+  });
+
+  it('checks out an abbreviated commit from a full clone and verifies it on refresh', async () => {
+    const checkout = 'af03d42';
+    const resolvedRef = checkout.padEnd(40, 'f');
+    revparseMock.mockResolvedValue(resolvedRef);
+    const clone = cloneIntoCache('systems', ['cornflake'], { refresh: true });
+    await clone({ ...cloneOptions, checkout });
+    expect(gitCloneMock).toHaveBeenCalledWith(
+      normalizedRepository,
+      expect.any(String),
+      {
+        '--no-checkout': null,
+      },
+    );
+    expect(gitMock.checkout).toHaveBeenCalledWith(['--detach', checkout]);
+    expect(JSON.parse(writeFileMock.mock.calls[0][1])).toMatchObject({
+      checkout,
+      resolvedRef,
+    });
+
+    existsSyncMock.mockReturnValueOnce(true);
+    readFileMock.mockResolvedValueOnce(metadata({ checkout, resolvedRef }));
+    await clone({ ...cloneOptions, checkout });
+    expect(gitCloneMock).toHaveBeenCalledTimes(1);
+  });
+
   it('clones the default branch and records an explicit null checkout', async () => {
     const defaultDestination = cacheDestination(undefined);
 
@@ -615,7 +679,7 @@ describe('cloneIntoCache', () => {
     expect(gitCloneMock).toHaveBeenCalledWith(
       normalizedRepository,
       `${defaultDestination}.tmp-${process.pid}-abc123`,
-      {},
+      shallow,
     );
     const writtenMetadata = JSON.parse(writeFileMock.mock.calls[0][1]);
     expect(writtenMetadata.checkout).toBeNull();

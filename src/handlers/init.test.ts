@@ -60,6 +60,11 @@ const mkdirMock = (fs.promises.mkdir as jest.Mock).mockResolvedValue(undefined);
 const rmMock = (fs.promises.rm as jest.Mock).mockReturnValue(true);
 const rmSyncMock = jest.mocked(fs.rmSync);
 const gitCloneMock = git().clone as jest.Mock;
+const shallow = {
+  '--depth': 1,
+  '--single-branch': null,
+  '--no-local': null,
+};
 const getPlatformInfoMock = (getPlatformInfo as jest.Mock).mockReturnValue({
   root,
   name: 'none',
@@ -176,7 +181,7 @@ describe('init', () => {
     expect(gitCloneMock).toHaveBeenCalledWith(
       'https://github.com/emulsify-ds/emulsify-starter',
       defaultTarget,
-      { '--branch': 'main' },
+      { ...shallow, '--branch': 'main' },
     );
     expect(rmMock).toHaveBeenCalledWith(defaultGitPath, { recursive: true });
     expect(writeJsonFileMock).toHaveBeenCalledWith(defaultConfigPath, {
@@ -243,7 +248,7 @@ describe('init', () => {
     expect(gitCloneMock).toHaveBeenCalledWith(
       'https://github.com/emulsify-ds/emulsify-drupal-starter',
       drupalTarget,
-      { '--branch': 'main' },
+      { ...shallow, '--branch': 'main' },
     );
     // Guidance on a successful run is a note, never a warning.
     expect(noteMock).toHaveBeenCalledWith(
@@ -269,7 +274,7 @@ describe('init', () => {
     expect(gitCloneMock).toHaveBeenCalledWith(
       'https://github.com/emulsify-ds/emulsify-wordpress-starter',
       wordpressTarget,
-      { '--branch': 'main' },
+      { ...shallow, '--branch': 'main' },
     );
     expect(writeJsonFileMock).toHaveBeenCalledWith(
       join(wordpressTarget, EMULSIFY_PROJECT_CONFIG_FILE),
@@ -360,7 +365,7 @@ describe('init', () => {
     expect(gitCloneMock).toHaveBeenCalledWith(
       'https://github.com/emulsify-ds/emulsify-starter',
       defaultTarget,
-      { '--branch': 'main' },
+      { ...shallow, '--branch': 'main' },
     );
     expect(spinnerMock.stop).toHaveBeenCalledWith(
       `Created cornflake in ${defaultTarget}`,
@@ -377,7 +382,25 @@ describe('init', () => {
     expect(gitCloneMock).toHaveBeenCalledWith(
       'https://github.com/emulsify-ds/emulsify-starter',
       defaultTarget,
-      {},
+      shallow,
+    );
+  });
+
+  it('checks out a pinned starter commit from a full clone before reading the starter', async () => {
+    const starter = 'https://example.test/starter.git';
+    const checkout = 'af03d42'.padEnd(40, 'f');
+    jest.mocked(git().listRemote).mockResolvedValueOnce('');
+    const checkoutMock = jest.mocked(git().checkout);
+
+    await init('cornflake', root, { starter, checkout });
+
+    expect(gitCloneMock).toHaveBeenCalledWith(starter, defaultTarget, {
+      '--no-checkout': null,
+    });
+    expect(git().cwd).toHaveBeenCalledWith({ path: defaultTarget });
+    expect(checkoutMock).toHaveBeenCalledWith(['--detach', checkout]);
+    expect(checkoutMock.mock.invocationCallOrder[0]).toBeLessThan(
+      loadJsonFileMock.mock.invocationCallOrder[0],
     );
   });
 
@@ -393,7 +416,7 @@ describe('init', () => {
     expect(gitCloneMock).toHaveBeenCalledWith(
       'git@github.com:example/custom-starter.git',
       defaultTarget,
-      {},
+      shallow,
     );
   });
 
@@ -408,7 +431,7 @@ describe('init', () => {
     expect(gitCloneMock).toHaveBeenCalledWith(
       'https://github.com/emulsify-ds/emulsify-wordpress-starter',
       defaultTarget,
-      { '--branch': 'main' },
+      { ...shallow, '--branch': 'main' },
     );
     expect(writeJsonFileMock).toHaveBeenCalledWith(defaultConfigPath, {
       project: {
@@ -437,7 +460,7 @@ describe('init', () => {
     expect(gitCloneMock).toHaveBeenCalledWith(
       'https://github.com/emulsify-ds/emulsify-starter',
       defaultTarget,
-      {},
+      shallow,
     );
     expect(writeJsonFileMock).toHaveBeenCalledWith(defaultConfigPath, {
       project: {
@@ -506,7 +529,7 @@ describe('init', () => {
     expect(gitCloneMock).toHaveBeenCalledWith(
       'https://github.com/emulsify-ds/emulsify-starter',
       'emulsifytheme',
-      {},
+      shallow,
     );
     expect(writeJsonFileMock).toHaveBeenCalledWith(
       join('emulsifytheme', EMULSIFY_PROJECT_CONFIG_FILE),
