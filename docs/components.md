@@ -7,16 +7,30 @@ Component commands use the system and variant recorded in `project.emulsify.json
 ```bash
 emulsify component list
 emulsify component ls
+emulsify component list --installed
+emulsify component list --json
 ```
 
 The command loads the selected variant and groups components by structure.
-Notes show required components and any component or npm dependencies.
+The `installed` marker comes from the [install lock](./configuration.md#install-lock).
+Notes also show required components and any component or npm dependencies.
 
 ```text
 components  ·  3 components  ·  1 required
-  button        required
+  button        installed  ·  required
   slider        npm swiper
   slider-story  needs slider
+```
+
+Use `--installed` for the components the CLI installed. A project-created
+folder alone does not count. Without a lock for the current system, the
+installed list is empty.
+
+For scripts, `--json` returns both lists of names in manifest order.
+`available` includes the installed components.
+
+```json
+{"available":["button","slider","slider-story"],"installed":["button"]}
 ```
 
 ## Install One Component

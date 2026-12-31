@@ -290,6 +290,22 @@ pass `--variant` or `--all`. When a direct install would add npm packages, pass
 installer requires an interactive terminal for source, component set, and scope
 choices.
 
+## List Installed Components
+
+`emulsify component list` shows the components offered by the project's
+variant and marks installed ones. Use `emulsify component list --installed`
+to limit the list to components the CLI recorded for this system in
+[`emulsify.lock.json`](./configuration.md#install-lock). A project-created
+folder alone does not count. Without a matching lock the installed list is empty.
+
+For scripts and agents, `emulsify component list --json` prints both lists
+in manifest order, even if you also pass `--installed`. In this example, the
+system offers three components and the project has installed only the button.
+
+```json
+{"available":["button","card","slider"],"installed":["button"]}
+```
+
 ## Detach A System
 
 Detach a system when components installed from it have been refined into the

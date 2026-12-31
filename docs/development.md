@@ -69,8 +69,9 @@ emulsify --help
 
 ## Add or Change a Command
 
-`src/index.ts` declares each command and wraps its handler in `withSession`.
-Only `audit` runs without a session, because it passes Core's output through. A
+`src/index.ts` declares each command and wraps human-readable output in
+`withSession`. Two commands bypass the session frame. `audit` passes Core's
+output through, and `component list --json` writes plain JSON to stdout. A
 handler lives in `src/handlers` and may return a string, which becomes the
 closing line of the session. A handler that needs an installed system calls
 `withEmulsifySystem` to load the project, system, and variant.

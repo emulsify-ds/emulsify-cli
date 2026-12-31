@@ -17,7 +17,9 @@ PROJECTS
       -y, --yes                      Accept defaults without prompting
 
 COMPONENTS
-  component list                  Show what the installed system offers
+  component list                  List components and mark installed ones
+      --installed                    List only installed components
+      --json                         Print available and installed names as JSON
   component install [name]        Copy a component into your project
       -a, --all                      Install every available component
       -f, --force                    Reinstall and keep project changes
