@@ -9,6 +9,7 @@ import { PromptCancelledError } from '../util/prompt/index.js';
 import { confirmDiscardFiles, logInstallReport } from './installReport.js';
 
 const files: InstallFileChange[] = [
+  { action: 'add', path: 'components/cta/new.scss' },
   { action: 'replace', path: 'components/cta/cta.scss' },
   {
     action: 'keep',
@@ -21,7 +22,8 @@ const files: InstallFileChange[] = [
   { action: 'delete', path: 'components/cta/retired.scss' },
 ];
 const kept = files.filter(({ action }) => action === 'keep');
-const summary = 'Files: 1 replaced, 2 kept, 1 restored, 1 skipped, 1 deleted.';
+const summary =
+  'Files: 1 added, 1 updated, 2 kept, 1 restored, 1 unchanged, 1 deleted.';
 const keepWithSource =
   'Keep components/cta/cta.twig (system copy: /cache/components/cta/cta.twig)';
 const keepWithoutSource =
@@ -58,11 +60,12 @@ describe('install reports', () => {
   it('prints every planned action in dry runs', () => {
     logInstallReport(files, { dryRun: true });
     expect(jest.mocked(log).mock.calls.map(([, message]) => message)).toEqual([
-      'Replace components/cta/cta.scss',
+      'Add components/cta/new.scss',
+      'Update components/cta/cta.scss',
       keepWithSource,
       keepWithoutSource,
       'Restore components/cta/cta.js',
-      'Skip components/cta/README.md',
+      'Unchanged components/cta/README.md',
       'Delete components/cta/retired.scss',
       summary,
     ]);

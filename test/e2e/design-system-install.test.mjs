@@ -42,17 +42,27 @@ test('system install includes inherited skins and accepts the legacy selection f
 });
 
 test('system install skips all optional design files when both selections are none', () => {
-  const root = createProject('no-design', [
-    '--skin',
-    'none',
-    '--colorways',
-    'none',
-  ]);
+  const root = writeProjectConfig('no-design');
+  const flags = ['--skin', 'none', '--colorways', 'none'];
+  assert.match(
+    installSystem(root, flags),
+    /Files: 1 added, 0 updated, 0 kept, 0 restored, 0 unchanged, 0 deleted\./,
+  );
+  const original = read(root, 'project.emulsify.json');
+  assert.match(original, /}\n$/);
   assert.equal(config(root).system.skin, 'none');
   assert.equal(existsSync(join(root, 'design/skins')), false);
   assert.equal(existsSync(join(root, 'design/themes')), false);
   assert.equal(existsSync(join(root, 'assets/fonts')), false);
   assert.match(read(root, 'design/base/_config.scss'), /\$layers: true/);
+
+  run(root, ['system', 'detach', '--yes']);
+  assert.match(read(root, 'project.emulsify.json'), /}\n$/);
+  assert.match(
+    installSystem(root, flags),
+    /Files: 0 added, 0 updated, 0 kept, 0 restored, 1 unchanged, 0 deleted\./,
+  );
+  assert.equal(read(root, 'project.emulsify.json'), original);
 });
 
 test('system install rejects design flags on variants without their declarations', () => {

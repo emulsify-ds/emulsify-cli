@@ -20,7 +20,7 @@ export default async function planProjectConfigWrite(
     path,
     expectedContents,
     contents: update
-      ? JSON.stringify({ ...current, ...update }, null, 2)
+      ? JSON.stringify({ ...current, ...update }, null, 2) + '\n'
       : expectedContents,
   };
 }

@@ -30,6 +30,7 @@ import {
   isSessionOpen,
   startSession,
 } from './lib/session.js';
+import { InstallInterrupted } from './util/project/installGuard.js';
 import { isPromptCancelledError } from './util/prompt/index.js';
 import { createRequire } from 'module';
 
@@ -431,7 +432,10 @@ try {
 } catch (err) {
   // Ctrl-C is an expected prompt cancellation, not a command failure. It closes
   // the session on its own line rather than being reported as an error.
-  if (isPromptCancelledError(err)) {
+  if (err instanceof InstallInterrupted) {
+    closeFailedSession(err.message);
+    process.exitCode = err.exitCode;
+  } else if (isPromptCancelledError(err)) {
     closeFailedSession(getSessionFailureSummary(err.message));
     process.exitCode = err.exitCode;
   }

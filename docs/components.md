@@ -84,7 +84,7 @@ Use `--force` to reinstall without the destination prompt. The CLI uses
 [`emulsify.lock.json`](./configuration.md#install-lock) to keep edits and
 extra project files, restore missing files, and update or remove unchanged
 files according to the incoming component. A file already matching the new
-copy can be skipped. The report lists kept files and the cached system
+copy counts as unchanged. The report lists kept files and the cached system
 paths available for comparison.
 
 ```bash
@@ -143,7 +143,7 @@ Dry-run output includes:
 | Destination           | Project path where each component would be copied.                              |
 | Destination exists    | Whether the destination currently exists.                                       |
 | Real run would        | Whether the real command would copy, merge, or prompt.                           |
-| Files                 | Which paths would be replaced, kept, restored, deleted, or skipped.              |
+| Files                 | Which files would be added, updated, kept, restored, left unchanged, or deleted. |
 | Component ID rewrites | Destination files where component IDs would be rewritten.                       |
 | npm packages          | Packages that would be added, are already satisfied, or need attention.         |
 

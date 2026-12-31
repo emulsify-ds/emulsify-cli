@@ -100,7 +100,7 @@ test('reinstall migrates step-97 files and baselines together, then makes no fur
   const repeated = installSystem(root, ['--skin', 'silk'], 0, 'colorways');
   assert.match(
     repeated,
-    /0 replaced, 2 kept, 0 restored, \d+ skipped, 0 deleted/,
+    /0 added, 0 updated, 2 kept, 0 restored, \d+ unchanged, 0 deleted/,
   );
   assert.equal(read(root, lockPath), lockSource);
 });

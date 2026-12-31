@@ -580,7 +580,7 @@ Options:
 | `-a, --all`   | Install all available components instead of one named component.                                    |
 | `-y, --yes`   | Accept npm package additions and any explicit discard confirmation without prompting.              |
 | `--discard-changes` | Reinstall and confirm replacing or deleting conflicting project files.                       |
-| `--dry-run`   | Preview file replacements, keeps, restores, deletions, skips, and npm package status.                 |
+| `--dry-run`         | Preview added, updated, kept, restored, unchanged and deleted files, and npm package status. |
 | `--skip-npm`  | Report the components' npm packages and print an install command for later.                           |
 | `--refresh`   | Check the system's remote ref before reusing its local cache entry.                                 |
 

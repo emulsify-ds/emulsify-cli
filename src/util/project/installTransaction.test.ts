@@ -106,6 +106,88 @@ it('sorts file paths, records SHA-256 of rewritten contents, and leaves matching
   expect(await fs.readdir(projectRoot)).toEqual(['cta', lockName].sort());
 });
 
+describe('case-only changes on the project filesystem', () => {
+  const oldPath = 'assets/Icon.svg';
+  const newPath = 'assets/icon.svg';
+  const installAt = (path: string, dryRun = false) =>
+    install({ items: [item('icon.svg', path)], dryRun });
+  const names = () => fs.readdir(join(projectRoot, 'assets'));
+
+  beforeEach(async () => {
+    await write(repositoryRoot, 'icon.svg', 'original');
+    await installAt(oldPath);
+  });
+
+  it.each([
+    ['original', 'original', 'replace'],
+    ['original', 'new', 'replace'],
+    ['edited', 'new', 'keep'],
+  ])(
+    'moves the entry and preserves edits (%s on disk, %s incoming)',
+    async (local, incoming, action) => {
+      await write(projectRoot, oldPath, local);
+      await write(repositoryRoot, 'icon.svg', incoming);
+      const originalLock = await read(lockName);
+      const preview = await installAt(newPath, true);
+      expect(await names()).toEqual(['Icon.svg']);
+      expect(await read(lockName)).toEqual(originalLock);
+      const result = await installAt(newPath);
+      expect(result.files).toEqual(preview.files);
+      expect(result.files).toMatchObject([{ path: newPath, action }]);
+      expect(await names()).toEqual(['icon.svg']);
+      expect(await read(newPath)).toBe(action === 'keep' ? local : incoming);
+      const lock = await read(lockName);
+      expect(JSON.parse(lock).files).toEqual({
+        [newPath]: {
+          sha256: createHash('sha256')
+            .update(action === 'keep' ? 'original' : incoming)
+            .digest('hex'),
+          owners: ['component:cta'],
+          source: 'icon.svg',
+        },
+      });
+      await installAt(newPath);
+      expect(await read(lockName)).toBe(lock);
+      expect(await fs.readdir(projectRoot)).toEqual(['assets', lockName]);
+    },
+  );
+
+  it('handles a change to the case of the parent and the file together', async () => {
+    await installAt('Assets/icon.svg');
+    expect(await fs.readdir(projectRoot)).toEqual(['Assets', lockName]);
+    expect(await fs.readdir(join(projectRoot, 'Assets'))).toEqual(['icon.svg']);
+    expect(await read('Assets/icon.svg')).toBe('original');
+  });
+
+  it('restores the old name and contents when writing the lock fails', async () => {
+    const originalLock = await read(lockName);
+    await write(repositoryRoot, 'icon.svg', 'new');
+    rename.mockImplementation(async (from, to) => {
+      if (to === join(projectRoot, lockName)) throw new Error('lock failed');
+      await realFs.rename(from, to);
+    });
+    await expect(installAt(newPath)).rejects.toThrow('lock failed');
+    expect(await names()).toEqual(['Icon.svg']);
+    expect(await read(oldPath)).toBe('original');
+    expect(await read(lockName)).toBe(originalLock);
+    expect(await fs.readdir(projectRoot)).toEqual(['assets', lockName]);
+  });
+
+  it('does not replace a distinct file on case-sensitive volumes', async () => {
+    try {
+      await fs.writeFile(join(projectRoot, newPath), 'local', { flag: 'wx' });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') return;
+      throw error;
+    }
+    await expect(installAt(newPath)).rejects.toThrow(
+      'destination already exists',
+    );
+    expect(await read(oldPath)).toBe('original');
+    expect(await read(newPath)).toBe('local');
+  });
+});
+
 it('reconciles a legacy extra inside a retained component without touching its other files', async () => {
   const extraFile = 'cta/tool.js';
   const normalFile = 'cta/template.twig';
@@ -258,6 +340,32 @@ it('installs component and structural modules only for the selected skins and re
   await expect(read(otherModule)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
+it('adopts a matching incoming file without rewriting it or asking to discard it', async () => {
+  const path = 'cta/version.txt';
+  await write(repositoryRoot, path, 'one');
+  await install();
+  const original = await read(lockName);
+  await write(projectRoot, path, 'two');
+  await write(repositoryRoot, path, 'two');
+  const confirmDiscard = jest.fn();
+  const options = { discardChanges: true, confirmDiscard, checkout: 'v2' };
+  const preview = await install({ ...options, dryRun: true });
+  expect(preview.files).toMatchObject([{ path, action: 'skip' }]);
+  expect(await read(lockName)).toBe(original);
+  rename.mockClear();
+  expect((await install(options)).files).toEqual(preview.files);
+  expect(confirmDiscard).not.toHaveBeenCalled();
+  expect(rename.mock.calls.map(([, to]) => to)).toEqual([
+    join(projectRoot, lockName),
+  ]);
+  expect((await readInstallLock(projectRoot))?.files[path].sha256).toBe(
+    createHash('sha256').update('two').digest('hex'),
+  );
+  await write(repositoryRoot, path, 'three');
+  await install();
+  expect(await read(path)).toBe('three');
+});
+
 it('uses the same dry-run decisions for changed, missing, new, matching, and removed files', async () => {
   for (const name of [
     'edited.twig',
@@ -288,7 +396,7 @@ it('uses the same dry-run decisions for changed, missing, new, matching, and rem
     ['cta/local.txt', 'keep'],
     ['cta/matching.txt', 'skip'],
     ['cta/missing.txt', 'restore'],
-    ['cta/new.txt', 'replace'],
+    ['cta/new.txt', 'add'],
     ['cta/old.txt', 'delete'],
     ['cta/removed-local.txt', 'keep'],
     ['cta/replace.txt', 'replace'],
@@ -336,6 +444,7 @@ it('uses the same dry-run decisions for changed, missing, new, matching, and rem
         path: 'cta/removed-local.txt',
       }),
     ]),
+    expect.any(AbortSignal),
   );
   expect(await readInstallLock(projectRoot)).toEqual(after);
 
@@ -411,6 +520,63 @@ it('releases shared files only when the last owner is removed and refuses modifi
     refuseChanged: true,
   });
   expect(await fs.readdir(projectRoot)).toEqual([lockName]);
+});
+
+it.each([
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+  ['SIGHUP', 129],
+] as const)(
+  'rolls back on %s even if interrupted again during rollback',
+  async (signal, exitCode) => {
+    const config = 'project.emulsify.json';
+    await write(projectRoot, config, 'before');
+    await write(repositoryRoot, 'cta/file', 'original');
+    await install();
+    const initialLock = await read(lockName);
+    const listeners = process.listenerCount(signal);
+    await write(repositoryRoot, 'cta/file', 'updated');
+    await write(repositoryRoot, 'cta/nested/new', 'added');
+    rename.mockImplementation(async (from, to) => {
+      await realFs.rename(from, to);
+      if (to === join(projectRoot, config)) {
+        // First delivery follows the config write. The second follows its restore.
+        process.emit(String(from).includes('backup-') ? 'SIGINT' : signal);
+      }
+    });
+    await expect(
+      install({
+        projectWrites: [
+          { path: config, contents: 'after', expectedContents: 'before' },
+        ],
+      }),
+    ).rejects.toMatchObject({
+      message:
+        'Stopped before the install finished. Your project is unchanged.',
+      exitCode,
+    });
+    expect(process.listenerCount(signal)).toBe(listeners);
+    expect(await read(config)).toBe('before');
+    expect(await read('cta/file')).toBe('original');
+    expect(await read(lockName)).toBe(initialLock);
+    expect(await fs.readdir(join(projectRoot, 'cta'))).toEqual(['file']);
+    expect((await fs.readdir(projectRoot)).sort()).toEqual([
+      'cta',
+      lockName,
+      config,
+    ]);
+  },
+);
+
+it('finishes the install when a signal arrives after the lock rename', async () => {
+  await write(repositoryRoot, 'cta/file', 'installed');
+  rename.mockImplementation(async (from, to) => {
+    await realFs.rename(from, to);
+    if (to === join(projectRoot, lockName)) process.emit('SIGINT');
+  });
+  await install();
+  expect(await read('cta/file')).toBe('installed');
+  expect((await fs.readdir(projectRoot)).sort()).toEqual(['cta', lockName]);
 });
 
 it('rolls back installed files, config, and package.json when replacing the lock fails', async () => {
@@ -884,7 +1050,7 @@ it('requires declared directories and files to match the cached source shape', a
       items: [{ ...item('skin'), kind: 'directory' }],
     }),
   ).resolves.toMatchObject({
-    files: [{ action: 'replace', path: 'skin/skin.json' }],
+    files: [{ action: 'add', path: 'skin/skin.json' }],
   });
 });
 
@@ -923,7 +1089,7 @@ it('warns on staging cleanup failure after an install has committed', async () =
   await write(repositoryRoot, 'cta/file.txt', 'system version');
   rm.mockRejectedValueOnce(new Error('staging cleanup failed'));
   await expect(install()).resolves.toMatchObject({
-    files: [{ action: 'replace', path: 'cta/file.txt' }],
+    files: [{ action: 'add', path: 'cta/file.txt' }],
   });
   expect(await read('cta/file.txt')).toBe('system version');
   expect(await readInstallLock(projectRoot)).toBeDefined();

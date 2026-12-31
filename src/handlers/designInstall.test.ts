@@ -168,7 +168,7 @@ it('returns an empty directory listing for a missing folder and surfaces other F
 it('plans design assets, opts into confirmation, and reports successful changes', async () => {
   const context = await loadDesignContext('add skins');
   transaction.mockImplementationOnce(async (options) => {
-    await options.confirmDiscard?.(files);
+    await options.confirmDiscard?.(files, new AbortController().signal);
     return { rewritten: 2, rewriteFiles: [], files };
   });
 
@@ -202,7 +202,11 @@ it('plans design assets, opts into confirmation, and reports successful changes'
       projectWrites: guardDesignConfig(context),
     }),
   );
-  expect(confirmDiscardFiles).toHaveBeenCalledWith(files, true);
+  expect(confirmDiscardFiles).toHaveBeenCalledWith(
+    files,
+    true,
+    expect.any(AbortSignal),
+  );
   expect(logComponentIdRewrites).toHaveBeenCalledWith(2);
   expect(logInstallReport).toHaveBeenCalledWith(files);
 });

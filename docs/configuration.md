@@ -170,6 +170,20 @@ a differing copy unless you confirm `--discard-changes`. Keep the lock when
 detaching a system so the next install can still protect project edits.
 See [system reinstallation](./systems.md#reinstall-or-update-a-system).
 
+If a file already matches the incoming copy, the CLI records its current
+hash without writing the file again. When only the case of a path changes,
+the lock follows the new spelling and keeps the last installed hash for
+a locally edited file. The CLI ends `project.emulsify.json` with a newline
+when it writes the configuration.
+
+During installation, a temporary `.emulsify-install-running` marker records
+the installer's process ID and host name. If that process has stopped on
+this computer, the next install warns you, takes over and removes the old
+`.emulsify-install-*` staging directories. A live process, another host or
+an unreadable or empty marker blocks the install. Check that no installer is
+running before removing a marker by hand. See
+[interrupted installs](./systems.md#interrupted-installs).
+
 ## Structure Implementations
 
 Structure implementations tell the CLI where installed or generated components belong.
