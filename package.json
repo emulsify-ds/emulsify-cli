@@ -26,6 +26,7 @@
     "prebuild": "node ./scripts/require-node.mjs && npm run clean",
     "build": "npm run build-schema-types && npm run build-ts",
     "postbuild": "node --input-type=module --eval \"import { chmod } from 'node:fs/promises'; await chmod('dist/index.js', 0o755);\"",
+    "bench": "node ./scripts/bench.mjs",
     "build-ts": "tsc --build tsconfig.dist.json",
     "build-schema-types": "node --import ./src/register.mjs ./src/scripts/jsonSchemaToTs.ts",
     "watch": "nodemon --watch src --ext ts,json --ignore src/types --exec npm run build",

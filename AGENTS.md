@@ -28,7 +28,7 @@ Before you report a change as finished, run `npm run verify` and report its resu
 
 ## Read before you change
 
-- Commands, flags, prompts, or output — read [Add or change a command](docs/development.md#add-or-change-a-command) before editing `src/index.ts` or `src/handlers`.
+- Commands, flags, prompts, or output — read [Add or change a command](docs/development.md#add-or-change-a-command) before editing `src/index.ts`, `src/program.ts`, or `src/handlers`.
 - Files in `src/schemas` — read [Change a schema](docs/development.md#change-a-schema).
 - Code that writes to a user's project — read [Write to a project](docs/development.md#write-to-a-project).
 - Tests — read [Unit tests](docs/development.md#unit-tests) and [End-to-end tests](docs/development.md#end-to-end-tests) before adding or changing one.

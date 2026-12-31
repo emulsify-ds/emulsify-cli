@@ -226,15 +226,16 @@ async function canReuseCacheEntry(
 
   try {
     const git = simpleGit(destination);
-    const origin = (await git.getRemotes(true)).find(
-      (remote) => remote.name === 'origin',
-    );
+    const [remotes, head] = await Promise.all([
+      git.getRemotes(true),
+      git.revparse(['HEAD']),
+    ]);
+    const origin = remotes.find((remote) => remote.name === 'origin');
     if (!origin || normalizeRepositoryUrl(origin.refs.fetch) !== repository) {
       return false;
     }
 
-    const localResolvedRef = (await git.revparse(['HEAD'])).trim();
-    if (localResolvedRef !== metadata.resolvedRef) {
+    if (head.trim() !== metadata.resolvedRef) {
       return false;
     }
   } catch {

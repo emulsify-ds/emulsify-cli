@@ -34,7 +34,9 @@ const commands = groups.flatMap(subcommands);
 
 test('the docs cover every command group', () => {
   const declared = [
-    ...read('src/index.ts').matchAll(/= program\n\s+\.command\('([a-z-]+)'\)/g),
+    ...read('src/program.ts').matchAll(
+      /= program\n\s+\.command\('([a-z-]+)'\)/g,
+    ),
   ].map(([, name]) => name);
 
   assert.deepEqual(declared.sort(), [...groups].sort());

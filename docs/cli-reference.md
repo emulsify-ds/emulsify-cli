@@ -11,7 +11,7 @@ emulsify --version
 
 Use `-h` for `--help` or `-V` for `--version`.
 
-The examples below reflect the command definitions in `src/index.ts` and the generated help from the built `dist/index.js` entry point.
+The examples below reflect the command definitions in `src/program.ts` and the generated help from the built `dist/index.js` entry point.
 
 ## Commands
 

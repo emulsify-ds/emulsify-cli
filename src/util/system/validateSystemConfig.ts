@@ -4,12 +4,13 @@ import type {
   Extras,
 } from '@emulsify-cli/config';
 
-import { Ajv, type ErrorObject } from 'ajv';
+import type { ErrorObject } from 'ajv';
 import addFormats from 'ajv-formats';
 import { posix } from 'node:path';
 import { lt, valid, validRange } from 'semver';
 import CliError from '../../lib/CliError.js';
 import log from '../../lib/log.js';
+import createConfigAjv from '../createConfigAjv.js';
 import describeStructureRootErrors from '../describeStructureRootErrors.js';
 import { isNpmPackageName } from '../project/componentNpmDependencies.js';
 import { getSkinChain } from './variantDesign.js';
@@ -36,7 +37,7 @@ async function createValidator() {
     import('../../schemas/variant.json', { with: { type: 'json' } }),
     import('../../../package.json', { with: { type: 'json' } }),
   ]);
-  const ajv = new Ajv();
+  const ajv = createConfigAjv(variantSchema);
   // @ts-ignore The ajv-formats typing is bad :(
   addFormats(ajv, ['uri']);
   ajv.addFormat('semver', (value: string) => valid(value) !== null);
@@ -45,7 +46,6 @@ async function createValidator() {
     'semver-range',
     (value: string) => value.trim().length > 0 && validRange(value) !== null,
   );
-  ajv.addSchema(variantSchema, 'variant.json');
   return {
     validate: ajv.compile<EmulsifySystem>(systemSchema),
     schemas: { systemSchema, variantSchema },

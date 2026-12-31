@@ -8,9 +8,8 @@ Emulsify CLI supports Node.js 24 and newer. For development, use Node.js 26.13
 or later in the 26.x line. The release tools require at least 26.13.
 `nvm install` and `nvm use` read the major version from `.nvmrc`.
 
-`npm run build` and `npm run test:unit` stop with an upgrade message on Node.js
-versions below 24. If a command fails with `RegExp.escape is not a function`,
-check the active Node.js version and switch to a supported one before retrying.
+The CLI, `npm run build`, and `npm run test:unit` stop with an upgrade
+message on Node.js versions below 24.
 
 ```bash
 nvm install
@@ -47,7 +46,8 @@ when the reason for the hold no longer applies.
 
 | Path                | Purpose                                                                                                      |
 | ------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `src/index.ts`      | Commander command composition and top-level error handling.                                                  |
+| `src/index.ts`      | CLI startup, version output, and root help.                                                                  |
+| `src/program.ts`    | Commander command composition and top-level error handling.                                                  |
 | `src/handlers`      | Handlers for `init`, `audit`, `system`, `component`, `skin`, `colorway`, `extra`, and `cache` commands.      |
 | `src/handlers/hofs` | `withSession` frames command output. `withEmulsifySystem` loads the configured system and variant.           |
 | `src/lib`           | Session rendering, logging, terminal colors, root help, constants, and CLI errors.                           |
@@ -55,7 +55,7 @@ when the reason for the hold no longer applies.
 | `src/scripts`       | TypeScript maintenance scripts, including schema type generation.                                            |
 | `src/types`         | Type modules. Generated schema types are prefixed with `_`.                                                  |
 | `src/util`          | Platform detection, cache utilities, filesystem helpers, component generation, and project config utilities. |
-| `scripts`           | Package verification and release-calculation scripts, plus their regression tests.                           |
+| `scripts`           | Benchmark, package verification and release-calculation scripts and tests.                                   |
 | `test/e2e`          | End-to-end tests that run the built CLI against temporary local Git repositories.                            |
 
 ## Scripts
@@ -64,6 +64,7 @@ when the reason for the hold no longer applies.
 | ---------------------------- | -------------------------------------------------------------------------------------------------- |
 | `npm run clean`              | Remove all generated files from `dist`.                                                            |
 | `npm run build`              | Clean `dist`, generate schema types, compile the runtime package, and mark the CLI bin executable. |
+| `npm run bench -- <version>` | Compare the built CLI with a published version on this machine.                                    |
 | `npm run build-schema-types` | Generate TypeScript definitions from JSON Schema files.                                            |
 | `npm run build-ts`           | Compile TypeScript with `tsconfig.dist.json`.                                                      |
 | `npm run pack:dry-run`       | Inspect npm's structured package manifest and assert the expected runtime-only contents.           |
@@ -89,7 +90,8 @@ when the reason for the hold no longer applies.
 
 ## Add or Change a Command
 
-`src/index.ts` declares each command and wraps human-readable output in
+`src/program.ts` declares each command. Use `lazySession` to import the
+handler when its action runs and wrap human-readable output in
 `withSession`. Two commands bypass the session frame. `audit` passes Core's
 output through, and `component list --json` writes plain JSON to stdout. A
 handler lives in `src/handlers` and may return a string, which becomes the
@@ -98,7 +100,7 @@ closing line of the session. A handler that needs an installed system calls
 
 Use this checklist when adding a command or changing its options.
 
-1. `src/index.ts` for the declaration.
+1. `src/program.ts` for the declaration.
 2. `src/handlers` for the behavior, with a `*.test.ts` file beside it.
 3. `src/types/handlers.d.ts` for the option types.
 4. `src/lib/rootHelp.ts` for the hand-written `emulsify --help` screen, and
@@ -119,7 +121,7 @@ Handlers and utilities follow the same conventions.
   plain lines when stdout is piped. `systemInstall.ts` calls `console.error`
   on purpose to print schema errors in a readable form.
 - **Expected failures.** Throw `CliError` with a message that tells the user
-  what to do next. `src/index.ts` prints it and sets the exit code. Let it
+  what to do next. `src/program.ts` prints it and sets the exit code. Let it
   handle the exit instead of calling `process.exit` in the handler.
 - **Prompts.** Call Clack prompts through `runPrompt` from
   `src/util/prompt/index.ts`. It turns Ctrl-C into exit code 130 and requires
@@ -181,6 +183,38 @@ sandbox="$(mktemp -d)"
 cd "$sandbox"
 HOME="$sandbox" node "$cli" system create demo --yes --no-git
 ```
+
+## Benchmark the CLI
+
+Build the current checkout and choose an exact published version to compare.
+
+```bash
+npm run build
+npm run bench -- 2.5.0
+```
+
+The benchmark installs the published CLI in a temporary directory. It gives
+each version its own home directory and two projects, one for Compound
+`2.2.0` and one for Emulsify UI Kit `release-2.x`. It clones each system
+once and uses that local Git repository as the remote for both versions.
+This keeps network latency out of the timings and gives both versions the
+same commit, even if the branch advances.
+
+Each command gets one warm-up per version. The benchmark then alternates
+between versions for 12 runs each, starting a fresh Node.js process every
+time. The table shows median milliseconds. A negative difference means
+the local build was faster.
+
+- `--version` and `--help` measure startup and root help.
+- `system install --all --yes --skip-npm` starts with an empty project
+  for every run. The benchmark resets the files outside the timer and
+  reuses the same project path to keep the system cache warm.
+- `component list` and `component install <name> --force --skip-npm` run
+  in each installed project. The components are `buttons` for Compound
+  and `accordion` for UI Kit.
+
+Use a quiet machine for comparisons. Shared runners vary too much for a
+timing threshold, so `npm run verify` and CI leave the benchmark out.
 
 ## Unit Tests
 

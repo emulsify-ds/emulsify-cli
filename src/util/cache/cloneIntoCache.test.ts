@@ -337,6 +337,25 @@ describe('cloneIntoCache', () => {
     expect(listRemoteMock).not.toHaveBeenCalled();
   });
 
+  it('reads the cached HEAD while the origin lookup is pending', async () => {
+    existsSyncMock.mockReturnValueOnce(true);
+    readFileMock.mockResolvedValueOnce(metadata());
+    const started = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    getRemotesMock.mockImplementationOnce(async () => {
+      started.resolve();
+      await resume.promise;
+      return [{ name: 'origin', refs: { fetch: normalizedRepository } }];
+    });
+
+    const checking = cloneIntoCache('systems', ['cornflake'])(cloneOptions);
+    await started.promise;
+    expect(revparseMock).toHaveBeenCalledWith(['HEAD']);
+    resume.resolve();
+    await checking;
+    expect(gitCloneMock).not.toHaveBeenCalled();
+  });
+
   it('reuses a valid local entry when the remote cannot be reached', async () => {
     existsSyncMock.mockReturnValueOnce(true);
     readFileMock.mockResolvedValueOnce(metadata());

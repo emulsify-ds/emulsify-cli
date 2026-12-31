@@ -14,6 +14,7 @@ module.exports = {
     '!src/**/*.d.ts',
     '!src/**/*.test.ts',
     '!src/index.ts',
+    '!src/program.ts',
     '!src/scripts/**',
     '!src/testUtils/**',
   ],
@@ -36,7 +37,7 @@ module.exports = {
   },
   coveragePathIgnorePatterns: [
     '[\\\\/]node_modules[\\\\/]',
-    '[\\\\/]src[\\\\/]index\\.ts$',
+    '[\\\\/]src[\\\\/](index|program)\\.ts$',
   ],
   setupFilesAfterEnv: ['<rootDir>/jest.setup.cjs'],
 };
