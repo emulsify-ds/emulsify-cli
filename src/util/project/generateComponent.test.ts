@@ -1189,8 +1189,9 @@ featured_item__content: 'This is the content area of the Featured Item component
     );
   });
 
-  it('writes Twig component files with byte-for-byte template content', async () => {
+  it('keeps the exact Twig component files without Core', async () => {
     expect.assertions(1);
+    loadJsonFileMock.mockResolvedValue(undefined);
     pathExistsMock.mockResolvedValue(false);
 
     await generateComponent(variant, projectConfig, 'featuredItem', {
@@ -1282,8 +1283,9 @@ export const featuredItem = () => featuredItemTwig(featuredItemData);
     ]);
   });
 
-  it('writes Twig SDC component files with byte-for-byte template content', async () => {
+  it('keeps the exact Twig SDC component files without Core', async () => {
     expect.assertions(2);
+    loadJsonFileMock.mockResolvedValue(undefined);
     pathExistsMock.mockResolvedValue(false);
     const expectedSdcJs = `/**
  * @file

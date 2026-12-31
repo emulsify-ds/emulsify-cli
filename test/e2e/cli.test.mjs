@@ -188,6 +188,23 @@ function createComponentPackageProject(name, packageContents) {
   return root;
 }
 
+function createTwigStory(root, name, type) {
+  const result = runCli(root, [
+    'component',
+    'create',
+    name,
+    '--type',
+    type,
+    '--directory',
+    'components',
+  ]);
+  assert.equal(result.status, 0, commandFailure(`create ${type}`, result));
+  return readFileSync(
+    join(root, 'components', name, `${name}.stories.js`),
+    'utf8',
+  );
+}
+
 function recordNpmInvocations(exitCode = 0) {
   const bin = mkdtempSync(join(tempRoot, 'fake-npm-'));
   const recorder = join(bin, 'record-npm.cjs');
@@ -1897,6 +1914,78 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
     );
     assert.match(generatedTemplate, /Ejected override for Ejected Card/u);
     assert.ok(generatedTemplate.includes('<span>{{ type }}</span>'));
+  });
+
+  for (const [name, declared, installed, modern] of [
+    ['installed-core-five', '^3', '5.0.0', true],
+    ['declared-core-four', '^4.0.0', undefined, true],
+    ['older-core-allowed', '^3 || ^5', undefined, false],
+    ['no-core', undefined, undefined, false],
+  ]) {
+    test(`selects Twig and SDC stories for ${name}`, () => {
+      const root = createComponentPackageProject(
+        name,
+        json({ name, devDependencies: { '@emulsify/core': declared } }),
+      );
+      if (installed) {
+        const core = join(root, 'node_modules', '@emulsify', 'core');
+        mkdirSync(core, { recursive: true });
+        writeFileSync(join(core, 'package.json'), json({ version: installed }));
+      }
+
+      const twig = createTwigStory(root, 'card', 'twig');
+      const sdc = createTwigStory(root, 'promo-card', 'twig-sdc');
+      if (!modern) {
+        assert.doesNotMatch(twig + sdc, /renderTwig/);
+        assert.match(twig, /export const card = \(\) => cardTwig\(cardData\)/);
+        assert.match(sdc, /export const promoCard = .*=>\s*promoCardTwig\(/);
+        return;
+      }
+
+      for (const story of [twig, sdc]) {
+        assert.match(
+          story,
+          /import \{\s*renderTwig\s*\} from ['"]@emulsify\/core\/storybook['"]/,
+        );
+        assert.match(story, /export const Default\s*=\s*\{\s*\}/);
+      }
+      assert.match(twig, /args:\s*cardData/);
+      assert.match(twig, /render:\s*renderTwig\(cardTwig\)/);
+      assert.match(sdc, /render:\s*renderTwig\(promoCardTwig,\s*\{\s*context:/);
+      for (const prop of ['heading', 'content']) {
+        assert.ok(sdc.includes(`promo_card__${prop}.data`));
+        assert.ok(sdc.includes(`promo_card__${prop}: ${prop}`));
+      }
+    });
+  }
+
+  test('keeps existing Twig stories and ejected overrides when Core is upgraded', () => {
+    const name = 'story-upgrade';
+    const root = createComponentPackageProject(name, json({ name }));
+    const original = createTwigStory(root, 'card', 'twig');
+    const templates = join(root, '.cli', 'templates');
+    const eject = (type) => {
+      const result = runCli(root, ['component', 'eject-templates', type]);
+      assert.equal(result.status, 0, commandFailure(`eject ${type}`, result));
+      return join(templates, type, 'component.stories.js');
+    };
+    const override = eject('twig');
+    const custom = readFileSync(override, 'utf8') + '// Project override\n';
+    writeFileSync(override, custom);
+    writeFileSync(
+      join(root, 'package.json'),
+      json({ name, dependencies: { '@emulsify/core': '^5' } }),
+    );
+
+    const story = createTwigStory(root, 'tile', 'twig');
+    assert.match(story, /Project override/);
+    assert.doesNotMatch(story, /renderTwig/);
+    assert.equal(readFileSync(override, 'utf8'), custom);
+    assert.equal(
+      readFileSync(join(root, 'components', 'card', 'card.stories.js'), 'utf8'),
+      original,
+    );
+    assert.match(readFileSync(eject('twig-sdc'), 'utf8'), /renderTwig/);
   });
 
   test('scaffolds the exact artifact set for every component type', () => {
