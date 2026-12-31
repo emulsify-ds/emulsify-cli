@@ -1,6 +1,14 @@
 #!/usr/bin/env node
 import module from 'node:module';
 
+// Check before loading Commander or calling APIs older Node releases lack.
+if (Number(process.versions.node.split('.')[0]) < 24) {
+  console.error(
+    `Emulsify CLI needs Node.js 24 or later. You're running ${process.versions.node}.`,
+  );
+  process.exit(1);
+}
+
 module.enableCompileCache();
 
 // Let an active command finish even if a pipe consumer has stopped reading.

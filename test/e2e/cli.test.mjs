@@ -383,6 +383,23 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
     }
   });
 
+  test('explains the minimum Node version before loading a command', () => {
+    const preload = `Object.defineProperty(process.versions, 'node', { value: '22.0.0' });`;
+    const result = runCli(
+      tempRoot,
+      ['system', 'install'],
+      isolatedEnvironment(),
+      ['--import', `data:text/javascript,${encodeURIComponent(preload)}`],
+    );
+
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.equal(
+      result.stderr,
+      "Emulsify CLI needs Node.js 24 or later. You're running 22.0.0.\n",
+    );
+  });
+
   test('prints the complete root help for every root help spelling', () => {
     for (const args of [[], ['--help'], ['-h'], ['help']]) {
       const result = runCli(tempRoot, args);

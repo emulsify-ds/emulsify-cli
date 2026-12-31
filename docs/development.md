@@ -8,9 +8,8 @@ Emulsify CLI supports Node.js 24 and newer. For development, use Node.js 26.13
 or later in the 26.x line. The release tools require at least 26.13.
 `nvm install` and `nvm use` read the major version from `.nvmrc`.
 
-`npm run build` and `npm run test:unit` stop with an upgrade message on Node.js
-versions below 24. If a command fails with `RegExp.escape is not a function`,
-check the active Node.js version and switch to a supported one before retrying.
+The CLI, `npm run build`, and `npm run test:unit` stop with an upgrade
+message on Node.js versions below 24.
 
 ```bash
 nvm install
