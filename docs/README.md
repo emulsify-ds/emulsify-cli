@@ -6,6 +6,7 @@ These docs expand on the short project README and are organized by the task a pr
 
 | Topic                                                             | Use This When                                                                                                          |
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| [2.6.0 Release Notes](./releases/2.6.0.md)                          | Seeing what's new in 2.6.0 and how to upgrade a project from 2.5.1.                                                    |
 | [CLI Reference](./cli-reference.md)                               | Looking up commands, aliases, options, and examples.                                                                   |
 | [Project Initialization](./project-initialization.md)             | Creating a new Emulsify project from a starter, including Drupal, WordPress, and non-interactive examples.             |
 | [Systems](./systems.md)                                           | Listing, installing, detaching, or authoring systems, including custom repositories and variant compatibility.         |

@@ -26,23 +26,42 @@ emulsify --help
 
 ## What's New in 2.6
 
-- `system install` checks the system's [package requirements](./docs/systems.md#package-requirements)
-  before changing the project. If a version is incompatible, the CLI prints
-  the npm command to fix it and explains how to choose an earlier system.
-- `init` and `system install` download only the requested branch or tag at
-  depth one. Commit IDs still get a [full clone](./docs/systems.md#checkout-and-cache).
-- `component list` marks installed components. Use `--installed` to see just
-  those components or `--json` for [both lists](./docs/systems.md#list-installed-components).
-- Choose a skin and colorways during `system install` with `--skin` and
-  `--colorways`. Use `emulsify skin` to switch or manage installed skins and
-  [`emulsify colorway`](./docs/cli-reference.md#colorway-list) to list, add, or
-  remove colorways. [System install options](./docs/systems.md#choose-skins-and-colorways)
-- Choose tools, guides, or other optional assets with `system install --extras`.
-  Use `emulsify extra` to list, add, or remove them later. [Choose Extras](./docs/systems.md#choose-extras)
-- System and component reinstalls preserve edits and restore missing files that
-  still belong to the installation. Commit `emulsify.lock.json` alongside
-  `project.emulsify.json`. [Install lock](./docs/configuration.md#install-lock)
-- Emulsify CLI is licensed under `GPL-2.0-or-later`. [License](#license)
+- **Choose what to install.** The guided `emulsify system install` offers
+  [skins and colorways](./docs/systems.md#choose-skins-and-colorways) and
+  [extras](./docs/systems.md#choose-extras) when the system declares them.
+  Use `--skin`, `--colorways` and `--extras` in scripts. On a first install,
+  `--all` selects every component without adding extras. Change your
+  choices later with `emulsify skin`, `emulsify colorway` and `emulsify extra`.
+- **Keep your edits.** [Reinstalls](./docs/systems.md#reinstall-or-update-a-system)
+  update untouched files, restore missing files the system still supplies
+  and list the edited files they keep. Commit `emulsify.lock.json` with
+  `project.emulsify.json`. Ctrl-C rolls back file changes before the CLI
+  commits the lock. After a hard stop, [retry on the same computer](./docs/systems.md#interrupted-installs).
+- **Check compatibility.** An incompatible Node.js or package version stops
+  `system install` before project files change. If the CLI can't determine a
+  package version, it warns and continues. System authors can declare
+  [requirements](./docs/systems.md#package-requirements) with `requires`.
+  Set `"minimumCliVersion": "2.6.0"` when using the new manifest fields.
+- **See what's installed.** `emulsify component list` marks components in
+  the install lock. Use `--installed` to list only those or `--json` for
+  [both lists](./docs/systems.md#list-installed-components).
+- **Use Emulsify Core 5.** The CLI accepts `system.skin` in `project.emulsify.json`.
+  With Core 4 or later, new [Twig and Twig SDC stories](./docs/components.md#twig-stories)
+  from the built-in templates use `renderTwig()`.
+- **Faster startup and installs.** In our [benchmark](./docs/development.md#benchmark-the-cli)
+  against 2.5.0, the median time for `emulsify --version` fell from 106.3 ms
+  to 34.9 ms. `init` and `system install` download one revision for a branch
+  or tag. Commit IDs still use a [full clone](./docs/systems.md#checkout-and-cache).
+- **License.** The package now declares `GPL-2.0-or-later`. The license text
+  is unchanged.
+
+**Upgrading from 2.5.1?** The CLI requires Node.js 24 or later. Core 5.0.0
+requires Node.js 26.13.0 or later. If your Core project still uses CLI 2.5.1,
+run `npm update @emulsify/cli` before selecting a skin. Detach a configured
+system before reinstalling it. Without an install lock, the CLI keeps existing
+files that differ from the system's copies. Review the report before using
+`--discard-changes`. See the
+[2.6.0 release notes](./docs/releases/2.6.0.md#when-you-update) for the upgrade steps.
 
 ## Quick Start
 
