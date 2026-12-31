@@ -13,7 +13,16 @@ const commitAnalyzerOptions = {
   parserOpts,
 };
 
+const releaseNotesOptions = {
+  preset: 'angular',
+  parserOpts,
+  writerOpts: {
+    commitsSort: ['subject', 'scope'],
+  },
+};
+
 module.exports = {
   commitAnalyzerOptions,
   parserOpts,
+  releaseNotesOptions,
 };

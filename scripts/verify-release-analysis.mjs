@@ -8,6 +8,9 @@ import { appendFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import conventional from '@commitlint/config-conventional';
 import semver from 'semver';
+import releaseAnalysis from '../config/release-analysis.cjs';
+import releaseConfig from '../release.config.cjs';
+import { generateNotes } from './release-notes.mjs';
 import {
   analyzeReleaseType,
   getCommitsInRange,
@@ -49,7 +52,8 @@ async function predictRelease({
     const changes = getCommitsInRange({ cwd, from: base, to: head });
     await checkTitle(title, changes, cwd);
     commits = [
-      { message: title },
+      // Link the preview to the reviewed head until the squash commit exists.
+      { message: title, hash: changes[0]?.hash },
       ...getCommitsInRange({ cwd, from: releaseTag, to: base }),
     ];
   }
@@ -62,6 +66,20 @@ async function predictRelease({
   return { releaseTag, releaseType, predictedVersion, commits, message };
 }
 
+function previewNotes({ releaseTag, releaseType, predictedVersion, commits }) {
+  return generateNotes(releaseAnalysis.releaseNotesOptions, {
+    cwd: process.cwd(),
+    options: { repositoryUrl: releaseConfig.repositoryUrl },
+    commits,
+    lastRelease: { gitTag: releaseTag, version: releaseTag.slice(1) },
+    nextRelease: {
+      type: releaseType,
+      version: predictedVersion,
+      gitTag: `v${predictedVersion}`,
+    },
+  });
+}
+
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -69,12 +87,13 @@ async function main() {
       head: { type: 'string' },
       title: { type: 'string' },
       'squash-title': { type: 'string' },
+      notes: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
   if (values.help) {
     console.log(
-      'Usage: npm run release:analyze -- [--base origin/main] [--head HEAD] [--title <squash title>]',
+      'Usage: npm run release:analyze -- [--base origin/main] [--head HEAD] [--title <squash title>] [--notes]',
     );
     return;
   }
@@ -91,8 +110,17 @@ async function main() {
       env.RELEASE_SQUASH_TITLE,
   });
   console.log(prediction.message);
+  let summary = prediction.message;
+  if (
+    prediction.predictedVersion &&
+    (values.notes || env.GITHUB_STEP_SUMMARY)
+  ) {
+    const notes = await previewNotes(prediction);
+    summary += `\n\n${notes}`;
+    if (values.notes) console.log(`\n${notes}`);
+  }
   if (env.GITHUB_STEP_SUMMARY) {
-    appendFileSync(env.GITHUB_STEP_SUMMARY, `${prediction.message}\n`);
+    appendFileSync(env.GITHUB_STEP_SUMMARY, `${summary}\n`);
   }
 }
 

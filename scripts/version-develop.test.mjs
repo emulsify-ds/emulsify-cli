@@ -145,8 +145,7 @@ test('shared analyzer config uses Angular parsing without custom rules', () => {
   );
   const releaseNotes = semanticReleaseConfig.plugins.find(
     (plugin) =>
-      Array.isArray(plugin) &&
-      plugin[0] === '@semantic-release/release-notes-generator',
+      Array.isArray(plugin) && plugin[0] === './scripts/release-notes.mjs',
   );
 
   assert.deepEqual(commitAnalyzer, [

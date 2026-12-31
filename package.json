@@ -38,7 +38,7 @@
     "test": "npm run test:unit && npm run test:release && npm run build && npm run test:e2e",
     "pretest:unit": "node ./scripts/require-node.mjs",
     "test:unit": "jest --coverage --silent",
-    "test:release": "node --test ./scripts/version-develop.test.mjs ./scripts/verify-release-analysis.test.mjs",
+    "test:release": "node --test ./scripts/*.test.mjs",
     "test:e2e": "node --test ./test/e2e/*.test.mjs",
     "type": "tsc --noEmit",
     "twatch": "jest --no-coverage --watch --verbose",

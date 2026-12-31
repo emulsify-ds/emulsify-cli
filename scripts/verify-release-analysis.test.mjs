@@ -4,7 +4,13 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -160,6 +166,40 @@ test('fails clearly when stable history is missing', (t) => {
   assert.match(
     analyze([], {}, 1),
     /No stable semantic-release tag is reachable/,
+  );
+});
+
+test('previews the squash title and appends the forecast and notes to the job summary', (t) => {
+  const { cwd, commit, analyze } = repository(t);
+  commit('feat: original wording');
+  const summary = join(cwd, 'summary.md');
+  writeFileSync(summary, 'Earlier step\n');
+  const args = ['--title', 'feat: reviewed wording'];
+  const preview = analyze([...args, '--notes']);
+  assert.ok(preview.startsWith(minor));
+  assert.match(preview, /compare\/v2\.5\.1\.\.\.v2\.6\.0/);
+  assert.match(preview, /reviewed wording.*commit\/[a-f0-9]+/);
+  assert.doesNotMatch(preview, /original wording/);
+  assert.equal(analyze(args, { GITHUB_STEP_SUMMARY: summary }), minor);
+  assert.equal(
+    readFileSync(summary, 'utf8').trim(),
+    'Earlier step\n' + preview,
+  );
+});
+
+test('previews the same written notes for a squash and for the actual commits', (t) => {
+  const { cwd, commit, analyze } = repository(t);
+  mkdirSync(join(cwd, 'docs', 'releases'), { recursive: true });
+  writeFileSync(
+    join(cwd, 'docs', 'releases', '2.6.0.md'),
+    '# Title\n\nWritten notes.',
+  );
+  commit('feat: new behavior');
+  const preview = analyze(['--notes']);
+  assert.equal(preview, analyze(['--notes', '--title=feat: a summary']));
+  assert.match(
+    preview,
+    /compare\/v2\.5\.1\.\.\.v2\.6\.0.*\n\nWritten notes\.$/,
   );
 });
 
