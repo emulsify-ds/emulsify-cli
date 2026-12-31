@@ -124,7 +124,9 @@ test('shared analyzer config uses Angular parsing without custom rules', () => {
   assert.deepEqual(releaseAnalysisConfig.commitAnalyzerOptions, {
     preset: 'angular',
     parserOpts: {
+      breakingHeaderPattern: /^(\w+)(?:\((.*)\))?!: (.*)$/,
       noteKeywords: ['BREAKING CHANGE', 'BREAKING CHANGES', 'BREAKING'],
+      notesPattern: releaseAnalysisConfig.parserOpts.notesPattern,
     },
   });
   assert.equal(

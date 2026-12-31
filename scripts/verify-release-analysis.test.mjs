@@ -1,245 +1,188 @@
 /**
- * @file Tests for safe, non-publishing release prediction.
+ * @file Exercise release predictions against isolated Git histories.
  */
 
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import {
-  assertPackageVersion,
-  assertSquashReleaseType,
-  parseArgs,
-  predictRelease,
-} from './verify-release-analysis.mjs';
+import { fileURLToPath } from 'node:url';
+import { analyzeReleaseType } from './version-develop.mjs';
 
-function git(cwd, args) {
-  return execFileSync('git', args, {
-    cwd,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  }).trim();
-}
+const script = fileURLToPath(
+  new URL('./verify-release-analysis.mjs', import.meta.url),
+);
+const nothing = 'Merging this publishes nothing.';
+const patch = 'Merging this publishes 2.5.2 (patch, after v2.5.1).';
+const minor = 'Merging this publishes 2.6.0 (minor, after v2.5.1).';
+const major = 'Merging this publishes 3.0.0 (major, after v2.5.1).';
 
-function writePackageMetadata(cwd, version) {
+function repository(t, { tag = 'v2.5.1' } = {}) {
+  const cwd = mkdtempSync(join(tmpdir(), 'emulsify-cli-verifier-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
+  const commit = (message) => {
+    git('add', '.');
+    git('commit', '--allow-empty', '-m', message);
+  };
+  git('init', '--initial-branch=main');
+  git('config', 'user.name', 'Release Test');
+  git('config', 'user.email', 'release-test@example.com');
   writeFileSync(
     join(cwd, 'package.json'),
-    `${JSON.stringify(
-      {
-        name: 'emulsify-cli-release-verifier',
-        version,
-      },
-      null,
-      2,
-    )}\n`,
+    '{"name":"fixture","version":"2.5.1"}\n',
   );
-  writeFileSync(
-    join(cwd, 'package-lock.json'),
-    `${JSON.stringify(
+  commit('chore: start fixture');
+  if (tag) git('tag', tag);
+  git('branch', 'base');
+
+  function analyze(args = [], env = {}, expectedStatus = 0) {
+    const { status, stdout, stderr } = spawnSync(
+      process.execPath,
+      [script, ...args],
       {
-        name: 'emulsify-cli-release-verifier',
-        version,
-        lockfileVersion: 3,
-        packages: {
-          '': {
-            name: 'emulsify-cli-release-verifier',
-            version,
-          },
+        cwd,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          RELEASE_FROM: 'base',
+          RELEASE_TO: 'HEAD',
+          GITHUB_STEP_SUMMARY: '',
+          ...env,
         },
       },
-      null,
-      2,
-    )}\n`,
-  );
+    );
+    assert.equal(status, expectedStatus, stderr || stdout);
+    return (status ? stderr : stdout).trim();
+  }
+
+  return { cwd, git, commit, analyze };
 }
 
-function commitAll(cwd, message) {
-  git(cwd, ['add', '.']);
-  git(cwd, ['commit', '-m', message]);
+for (const [commitMessage, title, expected] of [
+  ['docs: explain commands', 'docs: update the readme', nothing],
+  ['chore(deps-dev): bump jest', 'chore(deps-dev): bump jest', nothing],
+  ['fix: repair output', 'fix(cli): repair output', patch],
+  ['chore: prepare the feature', 'feat: add a command', minor],
+  ['chore: change defaults', 'feat(cli)!: replace defaults', major],
+]) {
+  test(`"${title}" over "${commitMessage}" — ${expected}`, (t) => {
+    const { cwd, git, commit, analyze } = repository(t);
+    if (title.startsWith('chore(deps-dev)')) {
+      writeFileSync(
+        join(cwd, 'package.json'),
+        '{"name":"fixture","version":"2.5.1","devDependencies":{"jest":"^30.0.0"}}\n',
+      );
+    }
+    commit(commitMessage);
+    assert.equal(analyze(['--title', title]), expected);
+    assert.equal(git('status', '--porcelain'), '');
+  });
 }
 
-function createReleaseRepository(t) {
-  const cwd = mkdtempSync(join(tmpdir(), 'emulsify-cli-verifier-'));
-  const repository = {
-    cwd,
-    changeIndex: 0,
-  };
-
-  t.after(() => {
-    rmSync(cwd, { recursive: true, force: true });
+for (const [commitMessage, title, reason] of [
+  [
+    'fix: repair output',
+    'docs: update the readme',
+    /no release.*at least a patch/,
+  ],
+  [
+    'feat: add a command',
+    'fix: repair output',
+    /patch release.*at least a minor/,
+  ],
+  [
+    'fix: change API\n\nBREAKING CHANGE: remove an option',
+    'feat: change API',
+    /minor release.*at least a major/,
+  ],
+  [
+    'docs: update instructions',
+    'Update the readme',
+    /conventional pull request title/,
+  ],
+  [
+    'docs: update instructions',
+    'update: readme',
+    /conventional pull request title/,
+  ],
+]) {
+  test(`rejects "${title}" over "${commitMessage.split('\n')[0]}"`, (t) => {
+    const { commit, analyze } = repository(t);
+    commit(commitMessage);
+    assert.match(analyze(['--title', title], {}, 1), reason);
   });
-
-  git(cwd, ['init', '--initial-branch=main']);
-  git(cwd, ['config', 'user.name', 'Release Test']);
-  git(cwd, ['config', 'user.email', 'release-test@example.com']);
-  writePackageMetadata(cwd, '1.0.0');
-  commitAll(cwd, 'chore: establish release fixture');
-  git(cwd, ['tag', 'v1.0.0']);
-  git(cwd, ['branch', 'release-base']);
-
-  return repository;
 }
 
-function addCommit(repository, message) {
-  repository.changeIndex += 1;
-  const filename = `change-${String(repository.changeIndex).padStart(3, '0')}.txt`;
-  writeFileSync(join(repository.cwd, filename), `${message}\n`);
-  commitAll(repository.cwd, message);
-}
-
-test('safe analyzer accepts an equivalent squash title', async (t) => {
-  const repository = createReleaseRepository(t);
-  addCommit(repository, 'feat(cli): add public command');
-  writePackageMetadata(repository.cwd, '1.1.0');
-  commitAll(repository.cwd, 'chore(release): pre-bump minor version');
-
-  const prediction = await predictRelease({
-    cwd: repository.cwd,
-    base: 'release-base',
-    squashTitle: 'feat(release): add public command',
-  });
-
-  assert.equal(prediction.releaseType, 'minor');
-  assert.equal(prediction.predictedVersion, '1.1.0');
-  assert.equal(prediction.squashTitleReleaseType, 'minor');
-  assert.equal(prediction.squashReleaseType, 'minor');
-});
-
-test('safe analyzer rejects package version mismatch', async (t) => {
-  const repository = createReleaseRepository(t);
-  addCommit(repository, 'feat(cli): add public command');
-
-  await assert.rejects(
-    predictRelease({
-      cwd: repository.cwd,
-      base: 'release-base',
-    }),
-    /package\.json version 1\.0\.0 does not match.*1\.1\.0/,
+test('without a title the full history since the tag decides, even with no release', (t) => {
+  const { cwd, commit, analyze } = repository(t);
+  commit('ci: update workflow');
+  const summary = join(cwd, 'summary.md');
+  assert.equal(analyze([], { GITHUB_STEP_SUMMARY: summary }), nothing);
+  assert.equal(readFileSync(summary, 'utf8'), nothing + '\n');
+  commit('feat: add a command');
+  commit('fix: correct its output');
+  assert.equal(analyze(), minor);
+  assert.equal(
+    analyze([
+      '--base=HEAD~1',
+      '--head',
+      'HEAD',
+      '--title',
+      'fix: repair output',
+    ]),
+    minor,
+  );
+  assert.match(
+    analyze(['--base', 'HEAD~1', '--title', 'docs: explain output'], {}, 1),
+    /at least a patch/,
   );
 });
 
-test('safe analyzer rejects non-release and mismatched squash titles', async (t) => {
-  const repository = createReleaseRepository(t);
-  addCommit(repository, 'feat(cli): add public command');
-  writePackageMetadata(repository.cwd, '1.1.0');
-
-  await assert.rejects(
-    predictRelease({
-      cwd: repository.cwd,
-      base: 'release-base',
-      squashTitle: 'chore(release): prepare command',
-    }),
-    /would not produce a semantic release/,
-  );
-  await assert.rejects(
-    predictRelease({
-      cwd: repository.cwd,
-      base: 'release-base',
-      squashTitle: 'fix(release): prepare command',
-    }),
-    /predicts a patch release, but the full commit range predicts minor/,
+test('uses the highest reachable stable tag, ignoring prereleases and unrelated tags', (t) => {
+  const { git, commit, analyze } = repository(t, { tag: 'v2.9.0' });
+  git('tag', 'v2.10.0');
+  git('tag', 'v3.0.0-beta.1');
+  git('tag', '3.0.0');
+  commit('fix(deps): update a runtime package');
+  git('tag', 'v9.0.0');
+  assert.equal(
+    analyze(),
+    'Merging this publishes 2.10.1 (patch, after v2.10.0).',
   );
 });
 
-test('prospective squash analysis includes release-producing base commits', async (t) => {
-  const repository = createReleaseRepository(t);
-
-  git(repository.cwd, ['switch', 'release-base']);
-  addCommit(repository, 'feat(cli): add base command');
-
-  git(repository.cwd, ['switch', 'main']);
-  addCommit(repository, 'fix(cli): repair prospective command');
-  git(repository.cwd, [
-    'merge',
-    '--no-ff',
-    'release-base',
-    '-m',
-    'Merge release base into prospective head',
-  ]);
-  writePackageMetadata(repository.cwd, '1.1.0');
-  commitAll(repository.cwd, 'chore(release): pre-bump minor version');
-
-  const prediction = await predictRelease({
-    cwd: repository.cwd,
-    base: 'release-base',
-    head: 'main',
-    squashTitle: 'fix(release): repair prospective command',
-  });
-
-  assert.equal(prediction.releaseType, 'minor');
-  assert.equal(prediction.squashTitleReleaseType, 'patch');
-  assert.equal(prediction.squashReleaseType, 'minor');
-});
-
-test('safe analyzer rejects history without a release-producing commit', async (t) => {
-  const repository = createReleaseRepository(t);
-  addCommit(repository, 'docs: clarify command usage');
-
-  await assert.rejects(
-    predictRelease({
-      cwd: repository.cwd,
-      base: 'release-base',
-    }),
-    /No semantic release is predicted/,
+test('fails clearly when stable history is missing', (t) => {
+  const { analyze } = repository(t, { tag: null });
+  assert.match(
+    analyze([], {}, 1),
+    /No stable semantic-release tag is reachable/,
   );
 });
 
-test('analyzer CLI arguments use Core-compatible environment fallbacks', () => {
-  const env = {
-    RELEASE_FROM: 'base-from-env',
-    RELEASE_TO: 'head-from-env',
-    RELEASE_SQUASH_MESSAGE: 'feat(release): from environment',
-  };
-
-  assert.deepEqual(parseArgs([], env), {
-    base: 'base-from-env',
-    head: 'head-from-env',
-    squashTitle: 'feat(release): from environment',
-    help: false,
-  });
-  assert.deepEqual(
-    parseArgs(
-      [
-        '--base=base-from-cli',
-        '--head',
-        'head-from-cli',
-        '--squash-title',
-        'fix(release): from CLI',
-      ],
-      env,
-    ),
-    {
-      base: 'base-from-cli',
-      head: 'head-from-cli',
-      squashTitle: 'fix(release): from CLI',
-      help: false,
-    },
-  );
-  assert.throws(() => parseArgs(['--unknown'], env), /Unknown option/);
-  assert.throws(() => parseArgs(['--head'], env), /requires a value/);
-});
-
-test('assertion helpers report actionable version and squash failures', () => {
-  assert.throws(
-    () =>
-      assertPackageVersion({
-        packageVersion: '2.2.0',
-        predictedVersion: '2.3.0',
-        releaseType: 'minor',
-        releaseTag: 'v2.2.0',
-      }),
-    /semantic-release prediction 2\.3\.0/,
-  );
-  assert.throws(
-    () =>
-      assertSquashReleaseType({
-        squashTitle: 'chore: prepare release',
-        squashTitleReleaseType: null,
-        squashReleaseType: null,
-        rangeReleaseType: 'minor',
-      }),
-    /would not produce a semantic release/,
-  );
+test('only explicit breaking headers and case-sensitive markers with colons are major', async () => {
+  const type = (message) => analyzeReleaseType([{ message }], process.cwd());
+  for (const marker of [
+    'BREAKING CHANGE:',
+    'BREAKING CHANGES:',
+    'BREAKING:',
+    '* BREAKING:',
+  ]) {
+    assert.equal(
+      await type(`fix: repair output\n\n${marker} replace API`),
+      'major',
+    );
+  }
+  for (const prose of [
+    'Breaking the work into steps',
+    'breaking: a sentence',
+    'BREAKING CHANGE without a colon',
+  ]) {
+    assert.equal(await type(`fix: repair output\n\n${prose}`), 'patch');
+  }
+  assert.equal(await type('fix!: replace API'), 'major');
+  assert.equal(await type('perf(cache): clone less'), 'patch');
 });
