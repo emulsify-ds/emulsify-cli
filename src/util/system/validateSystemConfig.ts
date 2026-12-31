@@ -370,7 +370,7 @@ function validateVariantDesign(
   variant: EmulsifyVariant,
   location: string,
 ): ErrorObject[] {
-  const { skins, themes, colorways, extras } = variant;
+  const { skins, colorways, extras } = variant;
   const errors: ErrorObject[] = [];
   if (skins) {
     const skinLocation = `${location}/skins/items`;
@@ -428,22 +428,8 @@ function validateVariantDesign(
       }
     }
   }
-  if (colorways && themes) {
-    errors.push(
-      designError(
-        `${location}/colorways`,
-        'cannot declare both colorways and legacy themes. Use colorways.',
-      ),
-    );
-  }
-  const colors = colorways ?? themes;
-  if (colors) {
-    errors.push(
-      ...validateColorways(
-        colors,
-        `${location}/${colorways ? 'colorways' : 'themes'}`,
-      ),
-    );
+  if (colorways) {
+    errors.push(...validateColorways(colorways, `${location}/colorways`));
   }
   if (extras) {
     errors.push(...validateExtras(extras, variant, `${location}/extras`));

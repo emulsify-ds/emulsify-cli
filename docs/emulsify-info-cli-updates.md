@@ -32,9 +32,9 @@ npm install -g @emulsify/cli
 | `emulsify skin use <name>`                  |                               | Switches to an installed skin, or to `none`.                      |
 | `emulsify skin add <name>`                  |                               | Installs a skin, its ancestors, and its assets.                   |
 | `emulsify skin remove <name>`               |                               | Removes an inactive, unmodified skin.                             |
-| `emulsify colorway list`                    | `emulsify theme list`         | Lists installed, available, and project-managed colorways.        |
-| `emulsify colorway add <name...>`           | `emulsify theme add`          | Installs one or more colorways.                                   |
-| `emulsify colorway remove [name...]`        | `emulsify theme remove`       | Removes unmodified colorways.                                     |
+| `emulsify colorway list`                    |                               | Lists installed, available, and project-managed colorways.        |
+| `emulsify colorway add <name...>`           |                               | Installs one or more colorways.                                   |
+| `emulsify colorway remove [name...]`        |                               | Removes unmodified colorways.                                     |
 | `emulsify extra list`                       | `emulsify extras list`        | Lists installed and available extras by group.                    |
 | `emulsify extra add <name...>`              | `emulsify extras add`         | Installs extras and any missing components they need.             |
 | `emulsify extra remove [name...]`           | `emulsify extras remove`      | Removes unmodified extras and keeps their components.             |

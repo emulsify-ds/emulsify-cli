@@ -13,7 +13,7 @@ import { after, before } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const cli = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
-export const rebuild = 'Run npm run tokens:build to rebuild theme tokens.';
+export const rebuild = 'Run npm run tokens:build to rebuild colorway tokens.';
 let fixtures;
 let environment;
 let repository;
@@ -83,11 +83,11 @@ function skin(name, extra = {}) {
   };
 }
 
-function theme(name) {
+function colorway(name) {
   return {
     name,
     label: name.toUpperCase(),
-    description: `The ${name} theme.`,
+    description: `The ${name} colorway.`,
     files: [
       file(`roles/${name}.tokens.json`, `design/themes/${name}.tokens.json`),
     ],
@@ -129,12 +129,12 @@ before(() => {
         skin('velvet', { assets: fonts }),
       ],
     },
-    themes: {
+    colorways: {
       files: [
         file('roles/palette.tokens.json', 'design/themes/palette.tokens.json'),
         file('roles/themes.json', 'design/themes/themes.json'),
       ],
-      items: [theme('dawn'), theme('dusk')],
+      items: [colorway('dawn'), colorway('dusk')],
       rebuild,
     },
   };
@@ -175,12 +175,14 @@ before(() => {
   put(source, 'roles/dawn.tokens.json', 'dawn\n');
   put(source, 'roles/dusk.tokens.json', 'dusk\n');
 
-  git(source, 'init', '--initial-branch=main');
+  // Use the current manifest field for both checkouts. Only the preview
+  // checkout writes to the old paths used by the migration tests.
+  git(source, 'init', '--initial-branch=preview');
   commitFixture(source, 'test: add design fixture');
 
-  git(source, 'checkout', '-b', 'colorways');
+  git(source, 'checkout', '-b', 'main');
   const system = JSON.parse(read(source, 'system.emulsify.json'));
-  const { themes, ...canonicalVariant } = system.variants[0];
+  const { colorways } = system.variants[0];
   function migrate({ path, destinationPath }) {
     const next = destinationPath
       .replace('design/themes/', 'design/colorways/')
@@ -196,17 +198,8 @@ before(() => {
       legacyDestinationPath: destinationPath,
     };
   }
-  system.variants[0] = {
-    ...canonicalVariant,
-    colorways: {
-      files: themes.files.map(migrate),
-      items: themes.items.map((item) => ({
-        ...item,
-        files: item.files.map(migrate),
-      })),
-      rebuild: 'Run npm run tokens:build to rebuild colorway tokens.',
-    },
-  };
+  colorways.files = colorways.files.map(migrate);
+  for (const item of colorways.items) item.files = item.files.map(migrate);
   put(source, 'system.emulsify.json', JSON.stringify(system));
   commitFixture(source, 'test: move fixture to colorways');
   repository = pathToFileURL(source).href;
@@ -313,7 +306,7 @@ export function addSkinModuleCheckouts() {
 
 export function addExtraCheckouts() {
   const source = fileURLToPath(repository);
-  git(source, 'checkout', '-b', 'before-extras', 'colorways');
+  git(source, 'checkout', '-b', 'before-extras', 'main');
   const system = JSON.parse(read(source, 'system.emulsify.json'));
   const [variant] = system.variants;
   variant.structureImplementations[0].directory = 'src/components';

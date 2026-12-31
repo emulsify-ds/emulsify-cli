@@ -1211,15 +1211,6 @@ describe('systemInstall', () => {
     expectComponents('button', 'card');
   });
 
-  it('rejects simultaneous canonical and legacy colorway flags', async () => {
-    await expect(
-      systemInstall('compound', { colorways: 'none', themes: 'all' }),
-    ).rejects.toThrow(
-      '--colorways and its legacy alias --themes cannot be used together',
-    );
-    expect(installMock).not.toHaveBeenCalled();
-  });
-
   it('offers labelled skins, colorways, and extras and reviews the actual selection', async () => {
     const designedVariant: EmulsifyVariant = {
       ...variant,

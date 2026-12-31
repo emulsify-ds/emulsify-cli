@@ -8,7 +8,7 @@ test('lists, installs, switches and removes skins without touching project packa
   const root = createProject('skins-case', [
     '--skin',
     'none',
-    '--themes',
+    '--colorways',
     'none',
   ]);
   const list = () => run(root, ['skin', 'list']);

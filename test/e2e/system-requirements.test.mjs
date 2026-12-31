@@ -42,7 +42,7 @@ function commit(root) {
 
 function addRequirementsCheckout(branch, requires) {
   const source = fileURLToPath(designFixtureContext().repository);
-  git(source, 'checkout', '-b', branch, 'colorways');
+  git(source, 'checkout', '-b', branch, 'main');
   const system = JSON.parse(read(source, 'system.emulsify.json'));
   system.requires = requires;
   put(source, 'system.emulsify.json', JSON.stringify(system));

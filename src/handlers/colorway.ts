@@ -3,7 +3,6 @@ import CliError from '../lib/CliError.js';
 import log from '../lib/log.js';
 import {
   getColorwayAssets,
-  getVariantColorways,
   selectColorways,
   type ColorwayItem,
 } from '../util/system/variantDesign.js';
@@ -27,7 +26,7 @@ function colorwayDestinations(files: ColorwayItem['files']): string[] {
 
 async function loadColorwayContext(action: string) {
   const context = await loadDesignContext(action);
-  const colorways = getVariantColorways(context.variantConf);
+  const { colorways } = context.variantConf;
   if (!colorways)
     throw new CliError('This system variant does not declare colorways.');
   return { ...context, colorways };

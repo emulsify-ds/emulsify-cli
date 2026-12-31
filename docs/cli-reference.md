@@ -24,7 +24,7 @@ The examples below reflect the command definitions in `src/program.ts` and the g
 | `emulsify system install [name]`            |                               | Install a system in the current Emulsify project.                |
 | `emulsify system detach`                    |                               | Detach the system and keep project components.                   |
 | `emulsify skin list\|use\|add\|remove`     |                               | Manage skins for the installed system.                          |
-| `emulsify colorway list\|add\|remove`      | `emulsify theme`              | Manage colorways for the installed system.                      |
+| `emulsify colorway list\|add\|remove`      |                               | Manage colorways for the installed system.                      |
 | `emulsify extra list\|add\|remove`          | `emulsify extras`             | Manage optional extras by name or group.                         |
 | `emulsify component list`                   | `emulsify component ls`       | List available components and mark installed ones.               |
 | `emulsify component install [name]`         | `emulsify component i [name]` | Install a component from the installed system and variant.       |
@@ -292,7 +292,6 @@ Options:
 | `-a, --all`                          | Install every component in the selected variant. Extras are selected separately. |
 | `--skin <name\|none>`                | Install a skin and its ancestors, or use `none` to skip all skins. Defaults to the variant's default skin. |
 | `--colorways <all\|none\|names>`      | Install all colorways, skip them, or name a comma-separated selection. Defaults to `all`. |
-| `--themes <all\|none\|names>`         | Legacy alias for `--colorways`. Pass only one of these two options. |
 | `--extras <all\|none\|names>`         | Install all extras, skip all extras, or pass a comma-separated mix of extra and group names. |
 | `--discard-changes`                  | List conflicting project files and confirm replacing or deleting them. |
 | `-y, --yes`                          | Accept the final guided review, npm package additions, and any explicit discard confirmation without prompting. |
@@ -342,8 +341,7 @@ Project configuration uses only concrete `project.platform` values: `drupal`, `w
 Pass `--variant` to choose an exact variant platform expression instead of automatic compatibility selection. Quote a shared expression at the shell, for example `--variant "drupal || wordpress"`.
 
 Use each design flag with a variant that declares its corresponding choice.
-You can combine `--skin` with a colorway selection. For colorways, pass either
-`--colorways` or its legacy alias `--themes`. Reinstalling after detach uses the
+You can combine `--skin` and `--colorways`. Reinstalling after detach uses the
 [`emulsify.lock.json` install lock](./configuration.md#install-lock) to
 preserve project edits and restore missing files. When the system supplies
 rebuild instructions for an installed colorway, the CLI prints them for you
@@ -455,8 +453,7 @@ emulsify skin remove air
 ## `colorway list`
 
 List the system's colorways with their installation status and any
-project-managed colorways found alongside them. `emulsify theme` remains
-available as a migration alias for all `colorway` subcommands.
+project-managed colorways found alongside them.
 
 ```bash
 emulsify colorway list

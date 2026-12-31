@@ -6,7 +6,7 @@ import { createProject, put, read, rebuild, run } from './design-fixture.mjs';
 
 test('documents colorway commands and rebuild guidance in CLI help', () => {
   const root = createProject('colorway-help', ['--colorways', 'none']);
-  assert.match(run(root, ['colorway', '--help']), /colorway\|theme/);
+  assert.match(run(root, ['colorway', '--help']), /Usage: emulsify colorway /);
   assert.match(run(root, ['colorway', 'add', '--help']), /rebuild instruction/);
   const removeHelp = run(root, ['colorway', 'remove', '--help']);
   assert.match(removeHelp, /--all\s+Remove all installed system colorways/);
@@ -20,13 +20,13 @@ test('installs and removes selected colorways while protecting edits and shared 
     '--colorways',
     'none',
   ]);
-  const directory = 'design/themes';
+  const directory = 'design/colorways';
   const dawn = `${directory}/dawn.tokens.json`;
   const dusk = `${directory}/dusk.tokens.json`;
   const palette = `${directory}/palette.tokens.json`;
   const custom = `${directory}/rain.tokens.json`;
-  put(root, custom, 'project theme\n');
-  assert.match(run(root, ['theme', 'list']), /rain \(project-managed\)/);
+  put(root, custom, 'project colorway\n');
+  assert.match(run(root, ['colorway', 'list']), /rain \(project-managed\)/);
   assert.match(
     run(root, ['colorway', 'remove', 'rain'], 1),
     /Unknown colorway "rain"/,
@@ -45,7 +45,10 @@ test('installs and removes selected colorways while protecting edits and shared 
   put(root, dawn, 'custom dawn from before install\n');
   const first = run(root, ['colorway', 'add', 'dusk', 'dawn']);
   assert.ok(first.includes(rebuild));
-  assert.match(first, /Keep design\/themes\/dawn\.tokens\.json \(system copy:/);
+  assert.match(
+    first,
+    /Keep design\/colorways\/dawn\.tokens\.json \(system copy:/,
+  );
   assert.equal(read(root, dawn), 'custom dawn from before install\n');
   assert.match(run(root, ['colorway', 'list']), /dawn \(installed\)/);
   const lock = JSON.parse(read(root, 'emulsify.lock.json'));
@@ -78,5 +81,5 @@ test('installs and removes selected colorways while protecting edits and shared 
   assert.ok(run(root, ['colorway', 'remove', '--all']).includes(rebuild));
   assert.equal(existsSync(join(root, dawn)), false);
   assert.equal(existsSync(join(root, palette)), false);
-  assert.equal(read(root, custom), 'project theme\n');
+  assert.equal(read(root, custom), 'project colorway\n');
 });

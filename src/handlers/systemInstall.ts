@@ -76,7 +76,6 @@ import buildSystemInstallPlan, {
 import {
   getColorwayAssets,
   getDesignInstallAssets,
-  getVariantColorways,
   selectVariantDesign,
 } from '../util/system/variantDesign.js';
 import {
@@ -510,8 +509,7 @@ function designPromptCount(
   return (
     Number(skin === undefined && Boolean(variant.skins)) +
     Number(
-      colorways === undefined &&
-        Boolean(getVariantColorways(variant)?.items.length),
+      colorways === undefined && Boolean(variant.colorways?.items.length),
     ) +
     Number(extras === undefined && Boolean(variant.extras?.items.length))
   );
@@ -552,7 +550,7 @@ async function promptForInstallDesign(
       },
     });
   }
-  const available = getVariantColorways(variant);
+  const available = variant.colorways;
   if (colorways === undefined && available?.items.length) {
     const { items } = available;
     const selected = await runPrompt<string[]>({
@@ -675,7 +673,7 @@ export function formatSystemInstallReview(
           }`,
         ]
       : []),
-    ...(getVariantColorways(variant) && design
+    ...(variant.colorways && design
       ? [
           `  Colorways      ${design.colorways.map(({ label }) => label).join(', ') || 'None'}`,
         ]
@@ -733,17 +731,6 @@ export default async function systemInstall(
   name: string | void,
   options: InstallSystemHandlerOptions,
 ): Promise<string> {
-  if (options.colorways !== undefined && options.themes !== undefined) {
-    throw new CliError(
-      '--colorways and its legacy alias --themes cannot be used together. Use --colorways.',
-    );
-  }
-  const designOptions = {
-    skin: options.skin,
-    colorways: options.colorways ?? options.themes,
-    extras: options.extras,
-  };
-
   // Attempt to load emulsify config. If none is found, this is not an Emulsify project.
   const projectConfig = await getEmulsifyConfig();
   if (!projectConfig) {
@@ -913,8 +900,7 @@ export default async function systemInstall(
 
     const possibleTotals = new Set(
       (systemConf.variants ?? []).map(
-        (candidate) =>
-          wizardTotalSteps + designPromptCount(candidate, designOptions),
+        (candidate) => wizardTotalSteps + designPromptCount(candidate, options),
       ),
     );
     variantConf = await promptForVariantChoice(
@@ -942,16 +928,16 @@ export default async function systemInstall(
       ? lock
       : undefined;
   let extras = selectExtras(variantConf.extras, options.extras, previous);
-  wizardTotalSteps += designPromptCount(variantConf, designOptions);
+  wizardTotalSteps += designPromptCount(variantConf, options);
   const installAll =
     guidedInstall && !options.all
       ? await promptForInstallScope(variantConf, ++wizardStep, wizardTotalSteps)
       : options.all === true;
   const design = guidedInstall
-    ? await promptForInstallDesign(variantConf, designOptions, () =>
+    ? await promptForInstallDesign(variantConf, options, () =>
         showWizardStep(++wizardStep, wizardTotalSteps),
       )
-    : selectVariantDesign(variantConf, designOptions);
+    : selectVariantDesign(variantConf, options);
   if (
     guidedInstall &&
     options.extras === undefined &&
@@ -1067,7 +1053,7 @@ export default async function systemInstall(
     );
 
     markSessionMayHaveChanges();
-    const colorways = getVariantColorways(variantConf);
+    const { colorways } = variantConf;
     const installOwners = [
       ...design.skins.map(({ name }) => `skin:${name}`),
       ...design.colorways.map(({ name }) => `colorway:${name}`),
