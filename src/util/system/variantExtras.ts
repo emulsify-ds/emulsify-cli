@@ -40,13 +40,25 @@ export function getExtraAssets(items: ExtraItem[]): DesignAsset[] {
   });
 }
 
+// A command compares the same source and destination with every extra.
+const normalizedPaths = new Map<string, string>();
+function normalize(value: string): string {
+  const cached = normalizedPaths.get(value);
+  if (cached !== undefined) return cached;
+  const key = posix
+    .normalize(value)
+    .replace(/\/$/, '')
+    .normalize('NFC')
+    .toLowerCase();
+  normalizedPaths.set(value, key);
+  return key;
+}
+
 export function matchesExtraAsset(
   { path, destinationPath, kind }: DesignAsset,
   destination: string,
   source?: string,
 ): boolean {
-  const normalize = (value: string) =>
-    posix.normalize(value).replace(/\/$/, '').normalize('NFC').toLowerCase();
   function matches(declared: string, file: string): boolean {
     const root = normalize(declared);
     const key = normalize(file);
