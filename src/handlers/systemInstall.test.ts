@@ -1092,6 +1092,26 @@ describe('systemInstall', () => {
     expect(installMock).not.toHaveBeenCalled();
   });
 
+  it('checks required packages before selection, npm consent, writes and hooks', async () => {
+    getJsonFromCachedFileMock.mockResolvedValueOnce({
+      ...systemWithPackages,
+      requires: { '@emulsify/core': '>=5.0.0' },
+    });
+    readFileMock.mockResolvedValueOnce('{"version":"4.9.1"}');
+    await expect(
+      systemInstall('compound', { yes: true, all: true }),
+    ).rejects.toMatchObject({
+      name: 'CliError',
+      exitCode: 1,
+      message: expect.stringContaining('requires @emulsify/core >=5.0.0'),
+    });
+    expect(selectMock).not.toHaveBeenCalled();
+    expect(confirmMock).not.toHaveBeenCalled();
+    expect(installMock).not.toHaveBeenCalled();
+    expect(installDependenciesMock).not.toHaveBeenCalled();
+    expect(executeScriptMock).not.toHaveBeenCalled();
+  });
+
   it('throws validation errors from invalid system variant platform expressions', async () => {
     const consoleErrorMock = jest
       .spyOn(console, 'error')

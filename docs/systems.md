@@ -100,7 +100,8 @@ For a built-in system, the command:
 2. Resolves the named system repository.
 3. Checks out the latest Git tag when the built-in system reference does not specify a checkout.
 4. Clones the system into the local Emulsify cache.
-5. Reads and validates `system.emulsify.json` from the cached system.
+5. Reads and validates `system.emulsify.json` from the cached system and checks
+   the project's [package requirements](#package-requirements).
 6. Selects the reviewed component set in guided mode, or resolves the best compatible variant for `project.platform` in direct mode. `--variant` selects an exact expression in direct mode.
 7. Selects essential components or all components, resolves skin, colorway, and
    extra choices, and adds the components they require.
@@ -134,6 +135,40 @@ Use `--all` to install every component in the selected variant during system ins
 ```bash
 emulsify system install compound --all
 ```
+
+### Package Requirements
+
+A system can declare packages that the project needs before installation.
+For example, a system that uses the skins API in Emulsify Core 5 can include
+these top-level fields in `system.emulsify.json`.
+
+```json
+{
+  "minimumCliVersion": "2.6.0",
+  "requires": {
+    "@emulsify/core": ">=5.0.0"
+  }
+}
+```
+
+Each key is an npm package name and each value is a semver range. Set
+`minimumCliVersion` when relying on this check because CLI 2.5.1 only warns
+about the unknown `requires` field.
+
+The CLI reads each installed version from the project's `node_modules`,
+including packages installed from Git. It compares a prerelease such as
+`5.0.0-rc.1` as `5.0.0`. If a package is missing, the CLI checks the lowest
+version allowed by its declaration in `package.json`. For example, `^4 || ^5`
+allows `4.0.0` and fails the requirement above. If neither source provides a
+usable version, the CLI warns and continues.
+
+An incompatible version stops both direct and guided installs before the CLI
+changes project files or runs the install hook. The system may already be in
+the cache. Neither `--yes` nor `--skip-npm` bypasses this check. The CLI prints
+an npm command such as `npm install "@emulsify/core@>=5.0.0"`. Run it and retry,
+or use [`--repository` and `--checkout`](#install-a-custom-system) to install
+an earlier compatible system. Use component `npmDependencies` for packages the
+CLI should offer to add during installation.
 
 ### Choose Skins And Colorways
 
@@ -538,6 +573,7 @@ top-level fields include the following.
 | `homepage`          | Yes      | Documentation, styleguide, or example URL.                             |
 | `repository`        | Yes      | System repository URL.                                                 |
 | `minimumCliVersion` | No       | Earliest supported Emulsify CLI version, such as `"2.5.0"`.             |
+| `requires`          | No       | [Package requirements](#package-requirements) for the project.          |
 | `structure`         | Yes      | Named structural groups, such as `base` or `molecules`.                |
 | `variants`          | No       | Platform-specific implementations, components, files, and directories. |
 

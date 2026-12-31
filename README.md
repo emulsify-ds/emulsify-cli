@@ -26,6 +26,9 @@ emulsify --help
 
 ## What's New in 2.6
 
+- `system install` checks the system's [package requirements](./docs/systems.md#package-requirements)
+  before changing the project. If a version is incompatible, the CLI prints
+  the npm command to fix it and explains how to choose an earlier system.
 - Choose a skin and colorways during `system install` with `--skin` and
   `--colorways`. Use `emulsify skin` to switch or manage installed skins and
   `emulsify colorway` to list, add, or remove colorways. [System install options](./docs/systems.md#choose-skins-and-colorways)
@@ -83,7 +86,9 @@ Unless overridden, its required URL metadata uses obvious, schema-valid
 publishing.
 
 Set `minimumCliVersion` in `system.emulsify.json` to declare the earliest CLI
-version your system supports. See the adoption rule for `npmDependencies` in the
+version your system supports. Use a top-level `requires` map for packages a
+project needs before installation, such as `"requires": { "@emulsify/core": ">=5.0.0" }`.
+See the adoption rule for `npmDependencies` in the
 [system configuration guide](./docs/systems.md#system-repository-shape).
 
 Add `--dry-run` to preview the normalized target, every generated file, and

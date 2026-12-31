@@ -48,6 +48,41 @@ describe('validateSystemConfig', () => {
     });
   });
 
+  it('accepts package requirements at the system level without warnings', async () => {
+    const systemConfig = {
+      ...validSystem,
+      requires: { '@emulsify/core': '>=5.0.0', storybook: '^9 || ^10' },
+    };
+    await expect(validateSystemConfig(systemConfig)).resolves.toEqual({
+      valid: true,
+      systemConfig,
+    });
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    null,
+    [],
+    { '../outside': '^1' },
+    { '@scope/pkg/other': '^1' },
+    { 'bad name': '2' },
+    { pkg: 2 },
+    { pkg: '  ' },
+    { pkg: 'latest' },
+    { pkg: 'git+https://example.com/repo.git' },
+  ])('rejects invalid system requirements %j', async (requires) => {
+    await expect(
+      validateSystemConfig({ ...validSystem, requires }),
+    ).resolves.toMatchObject({
+      valid: false,
+      errors: expect.arrayContaining([
+        expect.objectContaining({
+          instancePath: expect.stringMatching(/^\/requires/),
+        }),
+      ]),
+    });
+  });
+
   describe('variant extras', () => {
     const variant: EmulsifyVariant = {
       ...validSystem.variants[0],

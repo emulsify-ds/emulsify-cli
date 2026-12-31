@@ -24,6 +24,15 @@
       "format": "semver",
       "description": "Minimum Emulsify CLI version required to use this system"
     },
+    "requires": {
+      "type": "object",
+      "description": "npm package names mapped to the semver ranges the project must satisfy before system installation",
+      "propertyNames": { "format": "npm-package-name" },
+      "additionalProperties": {
+        "type": "string",
+        "format": "semver-range"
+      }
+    },
     "structure": {
       "type": "array",
       "description": "Objects that describe the structure of the system. Each structural item depicts a category within the system, such as a component folder, and MUST be implemented within each of the system's variants",
