@@ -29,6 +29,7 @@ import {
   componentTypeFromLegacyFormat,
   getAvailableComponentTypes,
   getComponentFormatLabel,
+  getTwigStoryFormat,
   getCompatibleFormatToken,
   MISSING_COMPONENT_DIRECTORY_ERROR,
   MISSING_COMPONENT_TYPE_ERROR,
@@ -342,7 +343,8 @@ export default async function generateComponent(
     type,
     tagName,
   };
-  const artifacts = buildComponentArtifacts(type, templateVars);
+  const storyFormat = await getTwigStoryFormat(projectRoot, [type]);
+  const artifacts = buildComponentArtifacts(type, templateVars, storyFormat);
   const artifactDestinations = artifacts.map((artifact) =>
     safeResolveWithin(
       projectRoot,

@@ -55,12 +55,16 @@ describe('buildComponentArtifacts', () => {
     expect(artifacts).toHaveLength(15);
   });
 
-  it.each(COMPONENT_TYPES)(
-    'renders every ejected %s template byte-for-byte like its built-in',
-    (type) => {
+  it.each([
+    ...COMPONENT_TYPES.map((type) => [type, 'legacy'] as const),
+    ['twig', 'renderTwig'] as const,
+    ['twig-sdc', 'renderTwig'] as const,
+  ])(
+    'renders every ejected %s template byte-for-byte like its built-in (%s)',
+    (type, storyFormat) => {
       const vars = getConcreteVars(type);
-      const builtIns = buildComponentArtifacts(type, vars);
-      const ejected = buildEjectableComponentTemplates(type);
+      const builtIns = buildComponentArtifacts(type, vars, storyFormat);
+      const ejected = buildEjectableComponentTemplates(type, storyFormat);
 
       expect(ejected.map(({ logicalName }) => logicalName)).toEqual(
         EXPECTED_LOGICAL_NAMES[type],

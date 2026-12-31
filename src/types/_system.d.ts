@@ -145,7 +145,7 @@ export interface EmulsifySystem {
    */
   minimumCliVersion?: string;
   /**
-   * npm package names mapped to the semver ranges the project must satisfy before system installation
+   * Semver ranges required before system installation. The node key checks the running Node.js version. Other keys name npm packages.
    */
   requires?: {
     [k: string]: string;

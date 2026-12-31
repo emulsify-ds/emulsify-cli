@@ -309,6 +309,22 @@ Web Components generate:
 
 React and Web Component scaffolds do not generate Twig files.
 
+### Twig Stories
+
+With `@emulsify/core` 4 or later, the built-in `twig` and `twig-sdc` templates
+generate a `Default` story using `renderTwig` from `@emulsify/core/storybook`.
+
+- `twig` uses the component's YAML data as Storybook args.
+- `twig-sdc` exposes `heading` and `content` as controls. Its `context` function
+  maps them to the component's Twig variables, such as `card__heading` and
+  `card__content`.
+
+The CLI checks the installed Core version first. If Core is missing, it uses
+the lowest version allowed by `package.json`. Older or unknown versions keep
+the original story format. Freshly ejected templates follow the same rule.
+Upgrading Core leaves existing stories and
+[project template overrides](./component-template-overrides.md) untouched.
+
 ### Web Component Tag Names
 
 Custom element tag names must contain a hyphen. For a component whose derived

@@ -8,6 +8,17 @@ emulsify init [name] [path]
 
 The command clones a starter, writes `project.emulsify.json`, installs dependencies, runs the starter init hook when present, removes the starter `.git` directory, and prints next-step guidance.
 
+## Emulsify Core 5
+
+Emulsify Core 5 requires Node.js 26.13.0 or later. After `emulsify init`, switch
+to a compatible Node.js version and run these commands in the new project root
+to install Core before a [system that requires it](./systems.md#package-requirements).
+
+```bash
+npm install @emulsify/core@^5
+emulsify system install
+```
+
 ## Platform And Starter Resolution
 
 The CLI tries to determine the platform from the current working directory before prompting or using defaults.

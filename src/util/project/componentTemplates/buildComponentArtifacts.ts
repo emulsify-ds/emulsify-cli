@@ -1,4 +1,4 @@
-import type { ComponentType } from '../componentTypes.js';
+import type { ComponentType, TwigStoryFormat } from '../componentTypes.js';
 import {
   componentTemplateToken,
   type ComponentTemplateVars,
@@ -47,6 +47,7 @@ export const COMPONENT_TEMPLATE_TOKEN_VARS: ComponentTemplateVars = {
 export default function buildComponentArtifacts(
   type: ComponentType,
   vars: ComponentTemplateVars,
+  storyFormat: TwigStoryFormat = 'legacy',
 ): ComponentArtifact[] {
   const {
     filename,
@@ -91,6 +92,7 @@ export default function buildComponentArtifacts(
             filename,
             humanName,
             directoryTitle,
+            storyFormat,
           ),
         },
       ];
@@ -130,6 +132,7 @@ export default function buildComponentArtifacts(
             snakeName,
             humanName,
             directoryTitle,
+            storyFormat,
           ),
         },
       ];
@@ -196,6 +199,11 @@ export default function buildComponentArtifacts(
 /** Build the editable logical templates for one component type. */
 export function buildEjectableComponentTemplates(
   type: ComponentType,
+  storyFormat: TwigStoryFormat = 'legacy',
 ): ComponentArtifact[] {
-  return buildComponentArtifacts(type, COMPONENT_TEMPLATE_TOKEN_VARS);
+  return buildComponentArtifacts(
+    type,
+    COMPONENT_TEMPLATE_TOKEN_VARS,
+    storyFormat,
+  );
 }

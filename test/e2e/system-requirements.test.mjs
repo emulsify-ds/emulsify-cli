@@ -15,6 +15,7 @@ import {
 
 const checkout = 'requires-core';
 const installedCore = 'node_modules/@emulsify/core/package.json';
+const nextNode = `${Number(process.versions.node.split('.')[0]) + 1}.0.0`;
 
 function git(cwd, ...args) {
   return execFileSync('git', args, {
@@ -39,13 +40,45 @@ function commit(root) {
   );
 }
 
-before(() => {
+function addRequirementsCheckout(branch, requires) {
   const source = fileURLToPath(designFixtureContext().repository);
-  git(source, 'checkout', '-b', checkout, 'colorways');
+  git(source, 'checkout', '-b', branch, 'colorways');
   const system = JSON.parse(read(source, 'system.emulsify.json'));
-  system.requires = { '@emulsify/core': '>=5.0.0' };
+  system.requires = requires;
   put(source, 'system.emulsify.json', JSON.stringify(system));
   commit(source);
+}
+
+before(() => {
+  addRequirementsCheckout(checkout, { '@emulsify/core': '>=5.0.0' });
+  addRequirementsCheckout('requires-next-node', { node: `>=${nextNode}` });
+  addRequirementsCheckout('supports-current-node', { node: `<${nextNode}` });
+});
+
+test('checks the running Node.js version even when the node package is installed', () => {
+  const root = writeProjectConfig('starter-node');
+  put(
+    root,
+    'node_modules/node/package.json',
+    JSON.stringify({ version: nextNode }),
+  );
+  git(root, 'init', '--initial-branch=main');
+  commit(root);
+
+  const output = installSystem(root, ['--skip-npm'], 1, 'requires-next-node');
+  assert.ok(
+    output.includes(
+      `The "design-system" system requires Node.js >=${nextNode}. You're running Node.js ${process.versions.node}.\n` +
+        `Switch to Node.js >=${nextNode} and try again.`,
+    ),
+    output,
+  );
+  assert.doesNotMatch(output, /npm install/);
+  assert.equal(git(root, 'status', '--porcelain'), '');
+
+  const success = installSystem(root, [], 0, 'supports-current-node');
+  assert.doesNotMatch(success, /Could not determine/);
+  assert.equal(config(root).system.checkout, 'supports-current-node');
 });
 
 test('rejects Core 4 without touching the starter, then installs on Core 5', () => {
