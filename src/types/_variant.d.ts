@@ -10,20 +10,18 @@
  */
 export type PlatformExpression =
   | Platform
-  | (
-      | 'none || drupal'
-      | 'none || wordpress'
-      | 'drupal || none'
-      | 'drupal || wordpress'
-      | 'wordpress || none'
-      | 'wordpress || drupal'
-      | 'none || drupal || wordpress'
-      | 'none || wordpress || drupal'
-      | 'drupal || none || wordpress'
-      | 'drupal || wordpress || none'
-      | 'wordpress || none || drupal'
-      | 'wordpress || drupal || none'
-    );
+  | 'none || drupal'
+  | 'none || wordpress'
+  | 'drupal || none'
+  | 'drupal || wordpress'
+  | 'wordpress || none'
+  | 'wordpress || drupal'
+  | 'none || drupal || wordpress'
+  | 'none || wordpress || drupal'
+  | 'drupal || none || wordpress'
+  | 'drupal || wordpress || none'
+  | 'wordpress || none || drupal'
+  | 'wordpress || drupal || none';
 /**
  * Concrete platform Emulsify is being used within.
  */
@@ -40,6 +38,10 @@ export type StructureImplementations = {
    * Relative path to the folder that will hold all of the assets, components, and files related to the structure
    */
   directory: string;
+  /**
+   * Marks a whole structure root or files matching root-relative globs as Storybook-only.
+   */
+  storybook?: boolean | string[];
   [k: string]: unknown;
 }[];
 /**
@@ -118,6 +120,32 @@ export type Files = {
   description?: string;
   [k: string]: unknown;
 }[];
+/**
+ * A name that can be passed as one selection in the CLI.
+ */
+export type DesignName = string;
+/**
+ * Relative path within the system repository or project root.
+ */
+export type DesignPath = string;
+export type DesignAssets = DesignAsset[];
+export type ColorwayFiles = {
+  path: DesignPath;
+  destinationPath: DesignPath;
+  /**
+   * Previous project-relative destination of this file.
+   */
+  legacyDestinationPath?: DesignPath;
+  [k: string]: unknown;
+}[];
+export type ExtraAssets = {
+  path: DesignPath;
+  /**
+   * Project-relative destination, defaulting to path.
+   */
+  destinationPath?: DesignPath;
+  [k: string]: unknown;
+}[];
 
 export interface EmulsifyVariant {
   platform: PlatformExpression;
@@ -125,5 +153,84 @@ export interface EmulsifyVariant {
   components: Components;
   directories?: Directories;
   files?: Files;
+  skins?: Skins;
+  colorways?: Colorways;
+  extras?: Extras;
+  [k: string]: unknown;
+}
+/**
+ * Installable skins and the default skin for this variant.
+ */
+export interface Skins {
+  default: DesignName;
+  /**
+   * Single directory name for skin modules beside each component.
+   */
+  moduleDirectory?: string;
+  items: {
+    name: DesignName;
+    label: string;
+    description: string;
+    extends?: DesignName;
+    path: DesignPath;
+    destinationPath: DesignPath;
+    assets: {
+      directories?: DesignAssets;
+      files?: DesignAssets;
+      [k: string]: unknown;
+    };
+    [k: string]: unknown;
+  }[];
+  [k: string]: unknown;
+}
+export interface DesignAsset {
+  path: DesignPath;
+  destinationPath: DesignPath;
+  [k: string]: unknown;
+}
+/**
+ * Installable colorways, shared colorway files, and a rebuild reminder.
+ */
+export interface Colorways {
+  files: ColorwayFiles;
+  items: {
+    name: DesignName;
+    label: string;
+    description: string;
+    files: ColorwayFiles;
+    [k: string]: unknown;
+  }[];
+  /**
+   * A line to print after changing installed colorways.
+   */
+  rebuild: string;
+  [k: string]: unknown;
+}
+/**
+ * Groups and optional assets that a project can select during system install.
+ */
+export interface Extras {
+  groups: {
+    name: DesignName;
+    label: string;
+    /**
+     * Instructions printed when installing extras in this group.
+     */
+    setup?: string;
+    [k: string]: unknown;
+  }[];
+  items: {
+    name: DesignName;
+    group: DesignName;
+    label: string;
+    description: string;
+    /**
+     * Names of components this extra needs.
+     */
+    dependency?: string[];
+    directories?: ExtraAssets;
+    files?: ExtraAssets;
+    [k: string]: unknown;
+  }[];
   [k: string]: unknown;
 }

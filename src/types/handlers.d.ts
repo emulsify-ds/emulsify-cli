@@ -22,6 +22,10 @@ declare module '@emulsify-cli/handlers' {
     checkout?: string | void;
     variant?: PlatformExpression | void;
     all?: boolean;
+    skin?: string;
+    colorways?: string;
+    extras?: string;
+    discardChanges?: boolean;
     /** Report component npm packages without changing the project manifest or running npm. */
     skipNpm?: boolean;
     /** Accept the guided installation review or direct install's npm packages. */
@@ -51,12 +55,17 @@ declare module '@emulsify-cli/handlers' {
   };
 
   export type ListComponentHandlerOptions = {
+    /** Limit the human-readable list to components recorded in the install lock. */
+    installed?: boolean;
+    /** Print the available and installed component names as JSON. */
+    json?: boolean;
     /** Check the configured system's remote ref before reusing its local cache entry. */
     refresh?: boolean;
   };
 
   export type InstallComponentHandlerOptions = {
     force?: boolean;
+    discardChanges?: boolean;
     all?: boolean;
     dryRun?: boolean;
     /** Accept the npm packages a component requires without prompting. */

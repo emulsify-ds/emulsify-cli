@@ -17,6 +17,10 @@ export type StructureImplementations = {
    * Relative path to the folder that will hold all of the assets, components, and files related to the structure
    */
   directory: string;
+  /**
+   * Marks a whole structure root or files matching root-relative globs as Storybook-only.
+   */
+  storybook?: boolean | string[];
   [k: string]: unknown;
 }[];
 /**
@@ -95,6 +99,33 @@ export type Files = {
   description?: string;
   [k: string]: unknown;
 }[];
+export type DesignAssets = DesignAsset[];
+export type ColorwayFiles = {
+  /**
+   * Relative path within the system repository or project root.
+   */
+  path: string;
+  /**
+   * Relative path within the system repository or project root.
+   */
+  destinationPath: string;
+  /**
+   * Previous project-relative destination of this file.
+   */
+  legacyDestinationPath?: string;
+  [k: string]: unknown;
+}[];
+export type ExtraAssets = {
+  /**
+   * Relative path within the system repository or project root.
+   */
+  path: string;
+  /**
+   * Project-relative destination, defaulting to path.
+   */
+  destinationPath?: string;
+  [k: string]: unknown;
+}[];
 
 export interface EmulsifySystem {
   /**
@@ -113,6 +144,12 @@ export interface EmulsifySystem {
    * Minimum Emulsify CLI version required to use this system
    */
   minimumCliVersion?: string;
+  /**
+   * Semver ranges required before system installation. The node key checks the running Node.js version. Other keys name npm packages.
+   */
+  requires?: {
+    [k: string]: string;
+  };
   /**
    * Objects that describe the structure of the system. Each structural item depicts a category within the system, such as a component folder, and MUST be implemented within each of the system's variants
    */
@@ -134,25 +171,138 @@ export interface EmulsifySystem {
      * Platform compatibility expression for a variant. Accepts a concrete platform or multiple concrete platforms joined by ' || '.
      */
     platform:
+      /**
+       * Concrete platform Emulsify is being used within.
+       */
       | ('none' | 'drupal' | 'wordpress')
-      | (
-          | 'none || drupal'
-          | 'none || wordpress'
-          | 'drupal || none'
-          | 'drupal || wordpress'
-          | 'wordpress || none'
-          | 'wordpress || drupal'
-          | 'none || drupal || wordpress'
-          | 'none || wordpress || drupal'
-          | 'drupal || none || wordpress'
-          | 'drupal || wordpress || none'
-          | 'wordpress || none || drupal'
-          | 'wordpress || drupal || none'
-        );
+      | 'none || drupal'
+      | 'none || wordpress'
+      | 'drupal || none'
+      | 'drupal || wordpress'
+      | 'wordpress || none'
+      | 'wordpress || drupal'
+      | 'none || drupal || wordpress'
+      | 'none || wordpress || drupal'
+      | 'drupal || none || wordpress'
+      | 'drupal || wordpress || none'
+      | 'wordpress || none || drupal'
+      | 'wordpress || drupal || none';
     structureImplementations: StructureImplementations;
     components: Components;
     directories?: Directories;
     files?: Files;
+    skins?: Skins;
+    colorways?: Colorways;
+    extras?: Extras;
+    [k: string]: unknown;
+  }[];
+  [k: string]: unknown;
+}
+/**
+ * Installable skins and the default skin for this variant.
+ */
+export interface Skins {
+  /**
+   * A name that can be passed as one selection in the CLI.
+   */
+  default: string;
+  /**
+   * Single directory name for skin modules beside each component.
+   */
+  moduleDirectory?: string;
+  items: {
+    /**
+     * A name that can be passed as one selection in the CLI.
+     */
+    name: string;
+    label: string;
+    description: string;
+    /**
+     * A name that can be passed as one selection in the CLI.
+     */
+    extends?: string;
+    /**
+     * Relative path within the system repository or project root.
+     */
+    path: string;
+    /**
+     * Relative path within the system repository or project root.
+     */
+    destinationPath: string;
+    assets: {
+      directories?: DesignAssets;
+      files?: DesignAssets;
+      [k: string]: unknown;
+    };
+    [k: string]: unknown;
+  }[];
+  [k: string]: unknown;
+}
+export interface DesignAsset {
+  /**
+   * Relative path within the system repository or project root.
+   */
+  path: string;
+  /**
+   * Relative path within the system repository or project root.
+   */
+  destinationPath: string;
+  [k: string]: unknown;
+}
+/**
+ * Installable colorways, shared colorway files, and a rebuild reminder.
+ */
+export interface Colorways {
+  files: ColorwayFiles;
+  items: {
+    /**
+     * A name that can be passed as one selection in the CLI.
+     */
+    name: string;
+    label: string;
+    description: string;
+    files: ColorwayFiles;
+    [k: string]: unknown;
+  }[];
+  /**
+   * A line to print after changing installed colorways.
+   */
+  rebuild: string;
+  [k: string]: unknown;
+}
+/**
+ * Groups and optional assets that a project can select during system install.
+ */
+export interface Extras {
+  groups: {
+    /**
+     * A name that can be passed as one selection in the CLI.
+     */
+    name: string;
+    label: string;
+    /**
+     * Instructions printed when installing extras in this group.
+     */
+    setup?: string;
+    [k: string]: unknown;
+  }[];
+  items: {
+    /**
+     * A name that can be passed as one selection in the CLI.
+     */
+    name: string;
+    /**
+     * A name that can be passed as one selection in the CLI.
+     */
+    group: string;
+    label: string;
+    description: string;
+    /**
+     * Names of components this extra needs.
+     */
+    dependency?: string[];
+    directories?: ExtraAssets;
+    files?: ExtraAssets;
     [k: string]: unknown;
   }[];
   [k: string]: unknown;

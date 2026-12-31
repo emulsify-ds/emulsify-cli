@@ -7,16 +7,30 @@ Component commands use the system and variant recorded in `project.emulsify.json
 ```bash
 emulsify component list
 emulsify component ls
+emulsify component list --installed
+emulsify component list --json
 ```
 
 The command loads the selected variant and groups components by structure.
-Notes show required components and any component or npm dependencies.
+The `installed` marker comes from the [install lock](./configuration.md#install-lock).
+Notes also show required components and any component or npm dependencies.
 
 ```text
 components  ·  3 components  ·  1 required
-  button        required
+  button        installed  ·  required
   slider        npm swiper
   slider-story  needs slider
+```
+
+Use `--installed` for the components the CLI installed. A project-created
+folder alone does not count. Without a lock for the current system, the
+installed list is empty.
+
+For scripts, `--json` returns both lists of names in manifest order.
+`available` includes the installed components.
+
+```json
+{"available":["button","slider","slider-story"],"installed":["button"]}
 ```
 
 ## Install One Component
@@ -58,25 +72,43 @@ If the component declares dependencies, those dependencies are installed too.
 
 Installing `card` also installs its dependencies.
 
-## Overwrite Behavior
+## Reinstall A Component
 
-If the destination exists, `component install` prompts before replacing it.
+If the destination exists, `component install` asks whether to reinstall.
 
 ```bash
 emulsify component install card
 ```
 
-Use `--force` to replace without prompting:
+Use `--force` to reinstall without the destination prompt. The CLI uses
+[`emulsify.lock.json`](./configuration.md#install-lock) to keep edits and
+extra project files, restore missing files, and update or remove unchanged
+files according to the incoming component. A file already matching the new
+copy counts as unchanged. The report lists kept files and the cached system
+paths available for comparison.
 
 ```bash
 emulsify component install card --force
 ```
 
-Use `--all` to install every component from the selected variant. This mode force-installs all component destinations.
+Use `--all` to install every component in the selected variant with the same
+reinstall behavior.
 
 ```bash
 emulsify component install --all
 ```
+
+Use `--discard-changes` to reinstall and explicitly replace or delete
+conflicting files. The CLI shows the affected paths and asks for confirmation.
+`--yes` accepts that list without prompting.
+
+```bash
+emulsify component install card --discard-changes
+```
+
+Choose colorways with [`system install --colorways`](./cli-reference.md#system-install).
+Use [`emulsify colorway`](./cli-reference.md#colorway-list) to list, add, or
+remove them later.
 
 ## Non-Interactive Installation
 
@@ -85,7 +117,8 @@ piped or redirected input, provide either a component name or `--all`; otherwise
 the command exits with an actionable error instead of waiting for input.
 
 If a named component destination already exists, the non-interactive command
-exits unless `--force` is passed to replace it without an overwrite prompt:
+requires `--force` to reinstall with project changes preserved. Pass both
+`--discard-changes` and `--yes` to discard the reported edits in a script.
 
 ```bash
 emulsify component install card --force
@@ -94,8 +127,8 @@ emulsify component install card --force
 ## Dry Runs
 
 Use `--dry-run` to preview component and npm package installation without
-making project changes. Provide a component name or `--all`. The preview skips
-the npm confirmation prompt.
+making project changes. Provide a component name or `--all`. You can include
+`--discard-changes` to preview which edits that option would discard.
 
 ```bash
 emulsify component install card --dry-run
@@ -109,7 +142,8 @@ Dry-run output includes:
 | Dependencies          | Components that will be installed because the target component depends on them. |
 | Destination           | Project path where each component would be copied.                              |
 | Destination exists    | Whether the destination currently exists.                                       |
-| Real run would        | Whether the real command would copy, replace, or prompt.                         |
+| Real run would        | Whether the real command would copy, merge, or prompt.                           |
+| Files                 | Which files would be added, updated, kept, restored, left unchanged, or deleted. |
 | Component ID rewrites | Destination files where component IDs would be rewritten.                       |
 | npm packages          | Packages that would be added, are already satisfied, or need attention.         |
 
@@ -151,9 +185,13 @@ project has no `packageManager` field, the CLI checks for pnpm, Yarn, and Bun
 lockfiles before npm lockfiles and defaults to npm if it finds none.
 
 A component that needs npm packages requires a valid `package.json` in the
-project root. If the npm install fails, the copied components and new dependency
-entries stay in place. Run `npm install --ignore-scripts` in the project root to
-finish.
+project root. The CLI commits its file merge, project config updates,
+`emulsify.lock.json`, and any new `package.json` dependency entries together.
+A failure in that transaction restores the previous project files. npm runs
+after the transaction commits. If npm fails, the project files, configuration,
+lock, and dependency entries stay in place. Run `npm install --ignore-scripts`
+in the project root to finish. The lock already records the files the CLI
+installed.
 
 `--skip-npm` and `--dry-run` warn about invalid npm declarations and report any
 valid declarations that remain. On `component install`, `--dry-run` also previews
@@ -270,6 +308,22 @@ Web Components generate:
 ```
 
 React and Web Component scaffolds do not generate Twig files.
+
+### Twig Stories
+
+With `@emulsify/core` 4 or later, the built-in `twig` and `twig-sdc` templates
+generate a `Default` story using `renderTwig` from `@emulsify/core/storybook`.
+
+- `twig` uses the component's YAML data as Storybook args.
+- `twig-sdc` exposes `heading` and `content` as controls. Its `context` function
+  maps them to the component's Twig variables, such as `card__heading` and
+  `card__content`.
+
+The CLI checks the installed Core version first. If Core is missing, it uses
+the lowest version allowed by `package.json`. Older or unknown versions keep
+the original story format. Freshly ejected templates follow the same rule.
+Upgrading Core leaves existing stories and
+[project template overrides](./component-template-overrides.md) untouched.
 
 ### Web Component Tag Names
 

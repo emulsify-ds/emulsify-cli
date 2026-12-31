@@ -1,173 +1,138 @@
 # Release
 
-This project publishes `@emulsify/cli` with GitHub Actions and
-semantic-release. Do not run a real semantic-release invocation from a local
-checkout as part of routine verification.
+**Merging into `main` authorizes publication.** Open one pull request from
+your topic branch into `main`. Review the predicted version, notes and package
+contents before you squash merge. Keep the pull request title as the squash
+commit subject. Leave the version in `package.json` and the lockfile alone.
+semantic-release sets the package version when it publishes.
 
-## Branch Strategy
+For a release that needs several pull requests, start a temporary release
+branch from `main`. Target that branch with the individual changes, then open
+one pull request from the release branch into `main`. Review the combined
+release and squash merge it once.
 
-| Branch                   | Purpose                                                                                                                       |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| Feature and fix branches | Open pull requests into `develop`. Read-only CI validates the prospective merge.                                              |
-| `develop`                | Integration branch. Package metadata reflects the complete unreleased history since the latest stable release on `main`.      |
-| `main`                   | Release branch. Merging to `main` explicitly authorizes the exact merged commit for publication after all release gates pass. |
+## Pull Request Titles
 
-Pushes to `develop` run the develop-version workflow. It finds the latest
-stable `vX.Y.Z` tag reachable from `origin/main`, analyzes that tag's complete
-unreleased range through the pushed commit, and opens or updates the dedicated
-`chore/develop-version-bump` pull request when package metadata needs to change.
-The calculation always starts from the stable tag, not the version already in
-`package.json`, so a feature followed by later fixes remains one minor release.
+Use a [Conventional Commit](https://www.conventionalcommits.org/) as the
+title. These examples assume the last published tag is `v2.5.1` and `main`
+has no other changes waiting to ship.
 
-The repository must allow GitHub Actions to create pull requests for the
-version-bump workflow. Because the pull request is created or updated with the
-repository `GITHUB_TOKEN`, GitHub starts its CI checks in an
-approval-required state. A maintainer with write access must select
-**Approve workflows to run**, then wait for that exact head commit to pass
-before merging. Configure a GitHub App or personal access token for the bump
-workflow instead if unattended validation is required.
+| Example title                                                                       | What merging publishes |
+| ----------------------------------------------------------------------------------- | ---------------------- |
+| `docs: explain system installs`, `ci: test Node 26`, `chore(deps-dev): update Jest` | Nothing                |
+| `fix(cache): reuse an existing clone`, `perf(cache): download less history`         | Patch, 2.5.2           |
+| `feat: choose skins, colorways and extras`                                          | Minor, 2.6.0           |
+| `feat(component)!: replace the output format`                                       | Major, 3.0.0           |
+
+For package updates, use `chore(deps)` or `chore(deps-dev)` for routine
+maintenance. **Only use `fix(deps): …` to publish a dependency update** that
+fixes a problem for CLI users. Check the titles on automated pull requests too.
+
+The title must cover at least the largest release required by the commits
+in the pull request. A `feat:` title can cover several `chore:` commits. A
+`fix:` title over a `feat:` commit fails, as does `docs:` over a `fix:`.
+A conventional title and commits that publish nothing pass.
+
+Mark a breaking title with `!` before the colon. The analyzer and release
+notes also recognize `BREAKING CHANGE:`, `BREAKING CHANGES:` and `BREAKING:`
+in commit messages. Use uppercase and include the colon. Ordinary prose
+beginning with “Breaking” has no effect. Check the squash body for unintended
+breaking markers before merging.
+
+## Preview a Release
+
+Use a full checkout with tags. Run the preview from the topic branch.
+
+```bash
+git fetch origin --tags
+npm run release:analyze -- --base origin/main --head HEAD --title "feat: choose skins, colorways and extras" --notes
+```
+
+The preview checks the proposed title against the pull request commits.
+It then combines the title with any unreleased commits already on the base.
+For example, it prints `Merging this publishes 2.6.0 (minor, after v2.5.1).`
+or `Merging this publishes nothing.`
+
+Omit `--title` to analyze the actual commits since the latest stable `vX.Y.Z`
+tag reachable from the base. This is how the publication workflow checks
+`main`. Omit `--notes` for just the prediction in the terminal. In GitHub
+Actions the job summary includes the prediction and any release notes.
+The preview never publishes, tags or edits package files.
+
+## Write Release Notes
+
+For a release with several changes, write `docs/releases/<version>.md`
+using the predicted version without a `v`. See [the 2.6.0 notes](./releases/2.6.0.md).
+Describe what users can do and any steps they need to take when upgrading.
+If the prediction changes, rename the file and review the notes again.
+
+`scripts/release-notes.mjs` keeps the generated heading with its comparison
+link and replaces the rest with the written notes, omitting the file's
+top-level title. Without a file for that version, it uses the generated notes
+in full. Preview the result with `--notes` before merging.
 
 ## Required Validation
 
-The read-only CI workflow runs for pull requests targeting `develop` or `main`
-and for pushes to either branch. Its unit-test matrix runs on Ubuntu, macOS,
-and Windows, with a 15-minute timeout for each operating system. Every matrix
-job installs from the lockfile and runs:
+Read-only CI runs for every pull request and every push to `main`.
 
-```bash
-npm ci
-npm run build
-npm run type
-npm run test
-```
-
-The Ubuntu-only package job installs from the lockfile, builds the package, and
-runs the OS-independent package checks:
-
-```bash
-npm ci
-npm run build
-npm run pack:dry-run
-npm run smoke:pack
-```
-
-`npm run test` includes both the Jest suite and the release-automation
-regression tests. `pack:dry-run` asserts npm's structured package manifest.
-`smoke:pack` creates the real tarball, installs it with its declared runtime
-dependencies in a clean temporary project, and runs `emulsify --help` and
-`emulsify --version`.
-
-Repository branch protection should require `CI / Unit (ubuntu-latest)`,
-`CI / Unit (macos-latest)`, `CI / Unit (windows-latest)`, and `CI / Package`.
-Remove any required-check reference to the retired `CI / Validate` and
-duplicate `Test / build` jobs.
-
-The CI workflow has only `contents: read` permission. It does not receive npm or
-GitHub publishing credentials and cannot publish, push a release tag, or create
-a GitHub release.
-
-## Release Calculation
-
-The develop bumper, the safe analyzer, and semantic-release all import the same
-Angular conventional-commit options from `config/release-analysis.cjs`.
-Breaking releases require an explicit footer using one of:
-
-```text
-BREAKING CHANGE:
-BREAKING CHANGES:
-BREAKING:
-```
-
-Run the non-publishing analyzer with:
-
-```bash
-npm run release:analyze
-npm run release:analyze -- --base origin/main --head HEAD
-```
-
-The analyzer calls only the conventional-commit analyzer. It reads Git history,
-reports the predicted release type and version, and verifies package metadata.
-It does not invoke npm, GitHub, or other publishing plugins; it does not change
-files, create tags, or publish.
-
-The mutating develop command is:
-
-```bash
-npm run version:develop -- origin/main HEAD
-```
-
-It updates `package.json`, the lockfile version, and the lockfile root-package
-version to the single prediction calculated from stable release history.
-Running it again against unchanged history produces no diff.
-
-## Develop-to-Main Merge Expectations
-
-The established release strategy uses GitHub's **Create a merge commit** option
-for the `develop` pull request into `main`. This preserves the individual
-conventional commits that semantic-release analyzes.
-
-CI also evaluates the pull request title as a prospective squash commit. If
-squash merging is used, the title must itself produce a release and must
-preserve the release type predicted from the full prospective merge range. For
-example:
-
-```text
-fix(release): prepare CLI patch release
-feat(release): prepare CLI minor release
-```
-
-A title such as `chore(release): prepare release` or
-`ci(release): verify release` does not produce a semantic release. Use the
-merge-commit strategy for breaking releases so the explicit breaking footer is
-retained.
-
-Merging to `main` is not merely an integration action: it starts the trusted
-publication workflow. Do not merge until the intended version, release notes,
-package contents, and merge strategy are ready to publish.
+- **Unit** runs on Linux, macOS and Windows with Node.js 24, and on Linux
+  with Node.js 26. Each job installs from the lockfile, builds, typechecks
+  and runs unit, release and end-to-end tests.
+- **Package** uses Node.js 26 from `.nvmrc`. It checks formatting, builds, and runs
+  `git diff --exit-code -- src/types` to catch stale generated types. It
+  checks the package contents and installs a real tarball in a temporary
+  project. The smoke test exercises help, version reporting and system
+  creation in dry-run and scaffold modes.
+- For pull requests into `main`, **Package** reads the current title with
+  `gh pr view` using read access to contents and pull requests. After editing
+  a title, re-run the job and review the updated release summary.
 
 ## Validated Main Publication
 
-The `Publish` workflow runs only for a push to `main` and uses two jobs:
+A push to `main` starts the **Publish** workflow in `publish.yml`.
+Both jobs use Node.js 26 from `.nvmrc` because the release tools require
+Node.js 26.13 or newer.
 
-1. `Validate Main Commit` checks out the event's exact `github.sha`, receives
-   only read permission, and runs `npm run release:verify`. That aggregate runs
-   the build, typecheck, all tests, package-content assertions, installed
-   tarball smoke test, and safe release analysis.
-2. `Publish Package` waits for that exact-SHA validation. It alone receives
-   release permissions and credentials, checks out the same SHA, rebuilds
-   `dist`, and refuses to continue unless `origin/main` still points to the
-   validated commit.
-3. The release job runs authenticated semantic-release with `--dry-run`, checks
-   `origin/main` again, and only then runs the real semantic-release command.
+1. **Validate Main Commit** checks out the pushed SHA and runs
+   `npm run release:verify`. This checks formatting and types, runs all tests
+   and the build, checks package contents, smoke-tests the tarball and
+   previews the release from Git history.
+2. **Publish Package** checks out the same SHA, rebuilds, runs a
+   semantic-release dry run and then runs semantic-release. It creates the
+   tag, publishes `@emulsify/cli` to npm and creates the GitHub release when
+   a release is due. A run with nothing to publish succeeds.
 
-Publish runs share a concurrency group, so a newer `main` push supersedes an
-older run. The explicit SHA checks also prevent a stale rerun from publishing an
-older commit.
+A new push leaves an active publication running. semantic-release checks
+whether the checkout is current with `main` before releasing.
 
-The npm plugin reads `publishConfig.provenance` from `package.json`, so every
-published package includes a signed provenance attestation. The release job's
-`id-token: write` permission supplies the GitHub OIDC identity for that
-attestation, while `NPM_TOKEN` continues to authenticate the npm registry
-publish; npm Trusted Publishing is not required for this token-based flow.
+npm uses [Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)
+for `emulsify-ds/emulsify-cli`. The trusted identity includes the exact
+workflow filename `publish.yml`. Keep that name and the release job's
+`id-token: write` permission for GitHub OIDC. The package requests provenance.
+Only the release job needs write access to GitHub and the ability to publish.
+Keep semantic-release, including its authenticated dry run, in that job.
 
-semantic-release dry-run mode still verifies repository and registry
-credentials, so it belongs only in the trusted post-merge release job. A
-maintainer can repeat that check from the current trusted `main` commit with:
+## Recover After a Tag Was Created
+
+Pause further merges and check the failed run, its SHA and the tag. Check
+npm and GitHub separately. For example, for `v2.6.0` run these read-only checks.
 
 ```bash
-GITHUB_TOKEN="$GITHUB_TOKEN" NPM_TOKEN="$NPM_TOKEN" \
-  npm run semantic-release -- --dry-run
+git ls-remote origin refs/tags/v2.6.0
+npm view @emulsify/cli@2.6.0 version
+gh release view v2.6.0
 ```
 
-Pull-request CI uses `npm run release:analyze` instead and never receives those
-credentials. Do not run `npm run semantic-release` without `--dry-run` unless
-the maintainers intend to publish.
+- **npm has the version.** Preserve the tag and package. Repair any missing
+  GitHub release using that tag and the reviewed notes. Ship code corrections
+  in a new release.
+- **npm confirms the version was never published.** Rule out a registry
+  outage, authentication failure or a publish still in progress. A retry
+  with the tag in place can skip the release. Fix the underlying failure
+  and have a maintainer verify that the tag is orphaned before removing it.
+  If the failed SHA is still current, re-run **Publish** for that SHA.
+  If `main` has advanced, preview the current history and release from the
+  latest validated commit.
 
-## semantic-release Plugins
-
-| Plugin                                      | Purpose                                                               |
-| ------------------------------------------- | --------------------------------------------------------------------- |
-| `@semantic-release/commit-analyzer`         | Determine the release type from the shared conventional-commit rules. |
-| `@semantic-release/release-notes-generator` | Generate release notes with the same parser options.                  |
-| `@semantic-release/npm`                     | Publish the package to npm with provenance.                           |
-| `@semantic-release/github`                  | Create GitHub release metadata.                                       |
+Confirm the npm version, Git tag and GitHub release agree before resuming
+merges.

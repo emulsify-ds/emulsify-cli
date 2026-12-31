@@ -12,6 +12,7 @@ import {
   getAvailableComponentTypes,
   getComponentFormatLabel,
   getCompatibleFormatToken,
+  getTwigStoryFormat,
   normalizeComponentType,
   projectDeclaresEmulsifyCore,
 } from './componentTypes.js';
@@ -114,6 +115,51 @@ describe('component type utilities', () => {
         'react',
         'web-component',
       ]);
+    });
+  });
+
+  describe('getTwigStoryFormat', () => {
+    it.each([
+      ['3.9.0', 'legacy'],
+      ['4.0.0', 'renderTwig'],
+      ['5.0.0-rc.1', 'renderTwig'],
+    ])('uses installed Core %s first', async (version, expected) => {
+      loadJsonFileMock.mockResolvedValueOnce({ version });
+      await expect(getTwigStoryFormat(projectRoot, ['twig'])).resolves.toBe(
+        expected,
+      );
+      expect(loadJsonFileMock).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['^3 || ^5', 'legacy'],
+      ['^4.0.0', 'renderTwig'],
+      ['workspace:*', 'legacy'],
+      [undefined, 'legacy'],
+    ])(
+      'falls back to the minimum declared Core version for %p',
+      async (range, expected) => {
+        loadJsonFileMock
+          .mockResolvedValueOnce(undefined)
+          .mockResolvedValueOnce({
+            devDependencies: { '@emulsify/core': range },
+          });
+        await expect(
+          getTwigStoryFormat(projectRoot, ['twig-sdc']),
+        ).resolves.toBe(expected);
+      },
+    );
+
+    it('keeps the original defaults if the metadata is unreadable', async () => {
+      loadJsonFileMock.mockRejectedValueOnce(new Error('permission denied'));
+      await expect(getTwigStoryFormat(projectRoot, ['twig'])).resolves.toBe(
+        'legacy',
+      );
+    });
+
+    it('skips package lookup when no Twig templates are needed', async () => {
+      await getTwigStoryFormat(projectRoot, ['react', 'web-component']);
+      expect(loadJsonFileMock).not.toHaveBeenCalled();
     });
   });
 

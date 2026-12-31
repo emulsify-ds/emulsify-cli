@@ -117,6 +117,10 @@
         "checkout": {
           "type": "string",
           "description": "Commit, branch, or tag of the system this project is utilizing"
+        },
+        "skin": {
+          "$ref": "variant.json#/definitions/designName",
+          "description": "Active skin name, or none to build without a skin."
         }
       },
       "additionalProperties": false,

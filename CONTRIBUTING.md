@@ -1,8 +1,6 @@
 # Contributing
 
-Thank you for contributing to Emulsify CLI. This file is a short entry point;
-the detailed development and release guidance remains in the canonical project
-documentation:
+Thank you for contributing to Emulsify CLI.
 
 - [Development](./docs/development.md) covers setup, repository layout,
   scripts, generated files, and local verification.
@@ -11,9 +9,13 @@ documentation:
 
 ## Choose the Target Branch
 
-Open normal feature, fix, test, and documentation pull requests against
-`develop`. The `main` branch is the trusted publication branch; a merge to
-`main` can publish the exact merged commit after its release gates pass.
+Branch from `main` and open your pull request against `main` unless the task
+names a different branch. Maintainers squash merge pull requests. Merging
+into `main` can publish to npm as soon as the release checks pass.
+
+When a release needs several pull requests, target the release branch for
+each change. Open one pull request from that branch into `main` to publish
+the combined changes.
 
 Report suspected vulnerabilities through the private channel in
 [SECURITY.md](./SECURITY.md), not through a public issue.
@@ -26,7 +28,8 @@ repository extends `@commitlint/config-conventional`, and Husky's `commit-msg`
 hook runs `npm run husky:commit-msg` to reject non-conforming commits. Running
 `npm install` installs the hooks through the `prepare` script.
 
-Examples include:
+Choose a conventional title for each pull request too. For example, these
+titles describe a patch, a minor release and a change that publishes nothing.
 
 ```text
 fix(cache): reuse an available local clone
@@ -34,18 +37,11 @@ feat(component): support a new component format
 docs: clarify local verification
 ```
 
-Every pull request targeting `main` must also have a release-producing
-conventional title whose release type matches the prospective release. CI
-evaluates that title as a prospective squash commit; if squash merging is used,
-the title becomes the release-bearing commit. For example:
-
-```text
-fix(release): prepare CLI patch release
-feat(release): prepare CLI minor release
-```
-
-See [Develop-to-Main Merge Expectations](./docs/release.md#develop-to-main-merge-expectations)
-before opening or merging a pull request to `main`.
+The title becomes the squash commit. For pull requests into `main`, CI rejects
+a title that would publish a smaller release than the commits require. For
+example, a `fix:` title cannot cover a `feat:` commit. See
+[Pull Request Titles](./docs/release.md#pull-request-titles) for dependency
+updates, breaking changes and the full release rules.
 
 ## Verify the Change
 

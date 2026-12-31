@@ -24,6 +24,15 @@
       "format": "semver",
       "description": "Minimum Emulsify CLI version required to use this system"
     },
+    "requires": {
+      "type": "object",
+      "description": "Semver ranges required before system installation. The node key checks the running Node.js version. Other keys name npm packages.",
+      "propertyNames": { "format": "npm-package-name" },
+      "additionalProperties": {
+        "type": "string",
+        "format": "semver-range"
+      }
+    },
     "structure": {
       "type": "array",
       "description": "Objects that describe the structure of the system. Each structural item depicts a category within the system, such as a component folder, and MUST be implemented within each of the system's variants",
@@ -65,6 +74,15 @@
               },
               "files": {
                 "$ref": "variant.json#/definitions/files"
+              },
+              "skins": {
+                "$ref": "variant.json#/definitions/skins"
+              },
+              "colorways": {
+                "$ref": "variant.json#/definitions/colorways"
+              },
+              "extras": {
+                "$ref": "variant.json#/definitions/extras"
               }
             },
             "required": ["platform", "structureImplementations", "components"]

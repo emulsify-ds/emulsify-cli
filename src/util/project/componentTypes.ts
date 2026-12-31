@@ -3,6 +3,7 @@ import { join } from 'path';
 import type { Platform } from '@emulsify-cli/config';
 
 import loadJsonFile from '../fs/loadJsonFile.js';
+import { createPackageVersionReader } from './projectPackageVersion.js';
 
 export const COMPONENT_TYPES = [
   'twig',
@@ -12,6 +13,24 @@ export const COMPONENT_TYPES = [
 ] as const;
 
 export type ComponentType = (typeof COMPONENT_TYPES)[number];
+
+export type TwigStoryFormat = 'legacy' | 'renderTwig';
+
+/** Use the same Core version for newly generated and freshly ejected stories. */
+export async function getTwigStoryFormat(
+  projectRoot: string,
+  types: readonly ComponentType[],
+): Promise<TwigStoryFormat> {
+  if (!types.includes('twig') && !types.includes('twig-sdc')) return 'legacy';
+  try {
+    const readVersion = createPackageVersionReader(projectRoot);
+    const core = await readVersion('@emulsify/core');
+    if (core && core.version.major >= 4) return 'renderTwig';
+  } catch {
+    // Unreadable package metadata must not prevent scaffolding.
+  }
+  return 'legacy';
+}
 
 export const MISSING_COMPONENT_TYPE_ERROR =
   'Component type is required in non-interactive mode. Pass --type <twig|twig-sdc|react|web-component>.';

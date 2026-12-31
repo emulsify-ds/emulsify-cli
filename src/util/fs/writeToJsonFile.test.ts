@@ -28,7 +28,7 @@ describe('writeToJsonFile', () => {
     );
     expect(writeFileMock).toHaveBeenCalledWith(
       temporaryPath,
-      JSON.stringify(json, null, 2),
+      JSON.stringify(json, null, 2) + '\n',
       { encoding: 'utf-8', flag: 'wx', flush: true },
     );
     expect(renameMock).toHaveBeenCalledWith(temporaryPath, path);

@@ -107,6 +107,7 @@ additional keys inside `storybook`.
 | ---------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `system.repository`                | Yes                           | Git repository containing the selected system. Must be a URL ending in `.git` for commands that parse the system name.              |
 | `system.checkout`                  | Yes                           | Commit, branch, or tag used for the cached system.                                                                                  |
+| `system.skin`                      | For variants with skins       | Selected skin name, or `"none"` to build without a skin. |
 | `variant.platform`                 | Yes                           | Selected system variant platform string. It may be concrete, such as `wordpress`, or an expression such as `drupal \|\| wordpress`. |
 | `variant.structureImplementations` | Yes                           | Project-relative directories for each named system structure.                                                                       |
 
@@ -121,6 +122,69 @@ Variant compatibility examples:
 ```
 
 `variant.platform: "none"` is generic and can be selected by any concrete project platform. A project with `project.platform: "none"` can install any compatible component library system; if multiple variants are equally compatible, the CLI prompts in an interactive terminal or errors in non-interactive mode.
+
+Choose the skin with `emulsify skin use <name>` or switch it off with
+`emulsify skin use none`. Restart your development build and Storybook to
+use the selected skin.
+
+## Install Lock
+
+Commit `emulsify.lock.json` alongside `project.emulsify.json` at the project root.
+After the [starter init hook](./project-initialization.md#starter-init-hook),
+`emulsify init` records the starter repository, the cloned commit in `checkout`,
+and a SHA-256 hash for each [starter file](./project-initialization.md#starter-files).
+Both `installedOwners` and each file's `owners` start empty. If the starter
+supplies its own lock, init leaves it unchanged.
+
+When a system supplies a file at the same path, the CLI can replace the starter
+copy if it still matches its hash. It keeps and reports a copy you edited.
+Starter files the system does not supply stay in the lock with no owners.
+
+After a successful system install, the CLI writes the lock in a stable key
+order. It records the system repository and checkout, the installed
+component and asset selections, and each installed file's project-relative
+path, ownership, and SHA-256 hash after any component ID rewrites.
+
+The lock records named colorway owners as `colorway:<name>` and shared
+owners as `colorway-shared`. Keep the lock when upgrading from a preview.
+The CLI converts older owner names and preserves the hashes of edited files
+when [moving colorway files](./systems.md#reinstall-or-update-a-system).
+
+When `skins.moduleDirectory` is set, a module's lock entry records both the
+skin and the component or general directory that provides its slot. The CLI
+uses that ownership to reconcile modules during component installs, skin
+removals, and system upgrades.
+
+Extras use `extra:<name>` file owners. A file shared by multiple selected extras
+records each owner and stays installed as long as one selected extra needs it.
+On reinstall, that owner keeps the extra selected by default. An extra is also
+selected by default when the previous install tracked one of its files under a
+regular owner, such as a general directory. A shared file owned solely by other
+extras does not select an extra. Reinstalling with a selection that would remove
+an edited extra file stops and reports the affected paths unless you pass
+`--discard-changes`. See [Choose Extras](./systems.md#choose-extras).
+
+Later installs compare each local file with the last installed hash. This
+lets the CLI preserve edits, restore a missing file, and remove an obsolete
+file that still matches its hash. Projects initialized with older CLI versions
+have no starter hashes. As with any file that has no lock entry, the CLI keeps
+a differing copy unless you confirm `--discard-changes`. Keep the lock when
+detaching a system so the next install can still protect project edits.
+See [system reinstallation](./systems.md#reinstall-or-update-a-system).
+
+If a file already matches the incoming copy, the CLI records its current
+hash without writing the file again. When only the case of a path changes,
+the lock follows the new spelling and keeps the last installed hash for
+a locally edited file. The CLI ends `project.emulsify.json` with a newline
+when it writes the configuration.
+
+During installation, a temporary `.emulsify-install-running` marker records
+the installer's process ID and host name. If that process has stopped on
+this computer, the next install warns you, takes over and removes the old
+`.emulsify-install-*` staging directories. A live process, another host or
+an unreadable or empty marker blocks the install. Check that no installer is
+running before removing a marker by hand. See
+[interrupted installs](./systems.md#interrupted-installs).
 
 ## Structure Implementations
 

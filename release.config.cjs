@@ -1,6 +1,6 @@
 const {
   commitAnalyzerOptions,
-  parserOpts,
+  releaseNotesOptions,
 } = require('./config/release-analysis.cjs');
 
 module.exports = {
@@ -8,16 +8,7 @@ module.exports = {
   repositoryUrl: 'https://github.com/emulsify-ds/emulsify-cli.git',
   plugins: [
     ['@semantic-release/commit-analyzer', commitAnalyzerOptions],
-    [
-      '@semantic-release/release-notes-generator',
-      {
-        preset: 'angular',
-        parserOpts,
-        writerOpts: {
-          commitsSort: ['subject', 'scope'],
-        },
-      },
-    ],
+    ['./scripts/release-notes.mjs', releaseNotesOptions],
     ['@semantic-release/npm', { npmPublish: true }],
     '@semantic-release/github',
   ],

@@ -124,7 +124,7 @@ export function runNpm(args, options) {
   return runCommand(npmCommand, args, options);
 }
 
-function parsePackJson(commandResult) {
+export function parsePackJson(commandResult) {
   let parsed;
 
   try {
@@ -137,19 +137,20 @@ function parsePackJson(commandResult) {
     throw new Error('Unable to parse npm pack JSON output', { cause: error });
   }
 
-  if (!Array.isArray(parsed) || parsed.length !== 1) {
+  // npm 12 keys results by package name. Earlier versions return an array.
+  const packages =
+    parsed && typeof parsed === 'object' ? Object.values(parsed) : [];
+  if (packages.length !== 1) {
     printCommandDiagnostics(
       commandResult,
       'npm pack returned an unexpected JSON result',
     );
     throw new Error(
-      `Expected npm pack to describe one package, received ${
-        Array.isArray(parsed) ? parsed.length : typeof parsed
-      }`,
+      `Expected npm pack to describe one package, received ${packages.length}`,
     );
   }
 
-  return parsed[0];
+  return packages[0];
 }
 
 export function packPackage({ dryRun = false, packDestination } = {}) {

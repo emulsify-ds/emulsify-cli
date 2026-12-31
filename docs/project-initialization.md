@@ -6,7 +6,20 @@ Use `emulsify init` to create a new Emulsify project from a starter repository.
 emulsify init [name] [path]
 ```
 
-The command clones a starter, writes `project.emulsify.json`, installs dependencies, runs the starter init hook when present, removes the starter `.git` directory, and prints next-step guidance.
+The command clones a starter, writes `project.emulsify.json`, installs dependencies,
+and runs the starter init hook when present. It then [records the starter files](#starter-files),
+removes the starter `.git` directory, and prints next-step guidance.
+
+## Emulsify Core 5
+
+Emulsify Core 5 requires Node.js 26.13.0 or later. After `emulsify init`, switch
+to a compatible Node.js version and run these commands in the new project root
+to install Core before a [system that requires it](./systems.md#package-requirements).
+
+```bash
+npm install @emulsify/core@^5
+emulsify system install
+```
 
 ## Platform And Starter Resolution
 
@@ -120,7 +133,11 @@ If the target already exists, initialization stops with an error and does not ov
 
 ## Failed Initialization And Cleanup
 
-Init atomically creates the target directory before cloning, so it only treats a target created by that command run as owned. If the target already exists or another process creates it during preflight, initialization stops without removing it. If cloning, configuration, dependency installation, the starter hook, or Git metadata cleanup then fails, the error identifies the failed phase and the CLI removes the incomplete target recursively so the same init command can be retried.
+Init atomically creates the target directory before cloning. If the target
+already exists or another process creates it during preflight, initialization
+stops without removing it. If a later step fails, including recording starter
+files or removing Git metadata, the CLI identifies the failed phase and removes
+the incomplete target so you can retry the same command.
 
 If automatic cleanup also fails, the error includes the target path and asks you to remove it manually before retrying. A target that existed before init started is never removed; the preflight occupied-target check stops before cloning begins.
 
@@ -202,3 +219,20 @@ Systems and variants are added later by `emulsify system install`.
 If the cloned starter contains `.cli/init.js`, the CLI runs it with Node.js after dependencies install and before the starter `.git` directory is removed. The hook process runs with its working directory set to the hook file directory.
 
 Starter hooks are useful for one-time project setup that belongs to the starter rather than the CLI.
+
+## Starter Files
+
+After the hook runs and before removing `.git`, init records the project's
+files in `emulsify.lock.json`. This includes tracked files and new files Git
+does not ignore, so a file renamed by the hook is recorded under its new name.
+Init skips symbolic links, `node_modules`, `project.emulsify.json`,
+`emulsify.lock.json`, `package.json`, and `package-lock.json`. A starter that
+ships its own [install lock](./configuration.md#install-lock) keeps it unchanged.
+
+The first system install can replace an untouched starter file. For example,
+Compound supplies its own `templates/layout/page.html.twig` for Drupal. If you
+edit the starter's template before installing Compound, the CLI keeps your
+version and reports the path to Compound's copy in the cache.
+
+With a new starter lock, `emulsify component list` reports that no components
+are installed. The `--json` option returns empty `available` and `installed` arrays.

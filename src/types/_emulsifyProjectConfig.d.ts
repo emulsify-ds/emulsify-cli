@@ -17,6 +17,10 @@ export type StructureImplementations = {
    * Relative path to the folder that will hold all of the assets, components, and files related to the structure
    */
   directory: string;
+  /**
+   * Marks a whole structure root or files matching root-relative globs as Storybook-only.
+   */
+  storybook?: boolean | string[];
   [k: string]: unknown;
 }[];
 
@@ -28,7 +32,11 @@ export interface EmulsifyProjectConfiguration {
     /**
      * Name of the platform Emulsify is being used within.
      */
-    platform: 'none' | 'drupal' | 'wordpress';
+    platform:
+      /**
+       * Concrete platform Emulsify is being used within.
+       */
+      'none' | 'drupal' | 'wordpress';
     /**
      * Name of the project, such as 'Carmen Sandiego'.
      */
@@ -115,6 +123,10 @@ export interface EmulsifyProjectConfiguration {
      * Commit, branch, or tag of the system this project is utilizing
      */
     checkout: string;
+    /**
+     * Active skin name, or none to build without a skin.
+     */
+    skin?: string;
   };
   /**
    * Contains information about the Emulsify system this project is utilizing
@@ -124,21 +136,22 @@ export interface EmulsifyProjectConfiguration {
      * Platform compatibility expression for a variant. Accepts a concrete platform or multiple concrete platforms joined by ' || '.
      */
     platform:
+      /**
+       * Concrete platform Emulsify is being used within.
+       */
       | ('none' | 'drupal' | 'wordpress')
-      | (
-          | 'none || drupal'
-          | 'none || wordpress'
-          | 'drupal || none'
-          | 'drupal || wordpress'
-          | 'wordpress || none'
-          | 'wordpress || drupal'
-          | 'none || drupal || wordpress'
-          | 'none || wordpress || drupal'
-          | 'drupal || none || wordpress'
-          | 'drupal || wordpress || none'
-          | 'wordpress || none || drupal'
-          | 'wordpress || drupal || none'
-        );
+      | 'none || drupal'
+      | 'none || wordpress'
+      | 'drupal || none'
+      | 'drupal || wordpress'
+      | 'wordpress || none'
+      | 'wordpress || drupal'
+      | 'none || drupal || wordpress'
+      | 'none || wordpress || drupal'
+      | 'drupal || none || wordpress'
+      | 'drupal || wordpress || none'
+      | 'wordpress || none || drupal'
+      | 'wordpress || drupal || none';
     structureImplementations: StructureImplementations;
     /**
      * Git repository containing the system this project is utilizing

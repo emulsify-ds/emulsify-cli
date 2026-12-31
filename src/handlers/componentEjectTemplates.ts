@@ -4,7 +4,6 @@ import { multiselect } from '@clack/prompts';
 import { randomUUID } from 'crypto';
 import { constants as fsConstants, promises as fs } from 'fs';
 import { basename, dirname, join } from 'path';
-import { pathExists } from 'fs-extra';
 
 import CliError from '../lib/CliError.js';
 import {
@@ -14,11 +13,14 @@ import {
 import log from '../lib/log.js';
 import { markSessionMayHaveChanges, note } from '../lib/session.js';
 import findFileInCurrentPath from '../util/fs/findFileInCurrentPath.js';
+import pathExists from '../util/fs/pathExists.js';
 import safeResolveWithin from '../util/fs/safeResolveWithin.js';
 import {
   COMPONENT_TYPES,
+  getTwigStoryFormat,
   normalizeComponentType,
   type ComponentType,
+  type TwigStoryFormat,
 } from '../util/project/componentTypes.js';
 import { buildEjectableComponentTemplates } from '../util/project/componentTemplates/index.js';
 import { requireInteractiveTerminal, runPrompt } from '../util/prompt/index.js';
@@ -77,6 +79,7 @@ type TransactionPlanItem = InspectedPlanItem & {
 export function buildComponentTemplateEjectionPlan(
   projectRoot: string,
   types: readonly ComponentType[],
+  storyFormat: TwigStoryFormat = 'legacy',
 ): ComponentTemplateEjectionPlanItem[] {
   const templatesRoot = safeResolveWithin(
     projectRoot,
@@ -89,7 +92,7 @@ export function buildComponentTemplateEjectionPlan(
     // inventory. Each write destination is guarded again below.
     safeResolveWithin(templatesRoot, type, 'Component template type directory');
 
-    return buildEjectableComponentTemplates(type).map(
+    return buildEjectableComponentTemplates(type, storyFormat).map(
       ({ logicalName, contents }) => ({
         type,
         logicalName,
@@ -481,8 +484,13 @@ export default async function componentEjectTemplates(
     throw new CliError('Select at least one component type.');
   }
 
+  const storyFormat = await getTwigStoryFormat(projectRoot, canonicalTypes);
   const inspectedPlan = await inspectPlan(
-    buildComponentTemplateEjectionPlan(projectRoot, canonicalTypes),
+    buildComponentTemplateEjectionPlan(
+      projectRoot,
+      canonicalTypes,
+      storyFormat,
+    ),
   );
   const conflicts = inspectedPlan.filter(({ exists }) => exists);
 

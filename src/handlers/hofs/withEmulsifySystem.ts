@@ -38,6 +38,7 @@ export type EmulsifySystemContext = {
 
 type WithEmulsifySystemOptions = {
   refresh?: boolean;
+  project?: EmulsifyProjectConfiguration;
 };
 
 /**
@@ -100,6 +101,17 @@ function formatPlatformExpressions(expressions: readonly string[]): string {
   return expressions.map((expression) => JSON.stringify(expression)).join(', ');
 }
 
+/** Load the current project even if it has not selected a system yet. */
+export async function requireEmulsifyProject(): Promise<EmulsifyProjectConfiguration> {
+  const project = await getEmulsifyConfig();
+  if (!project) {
+    throw new EmulsifySystemError(
+      'No Emulsify project detected. You must run this command within an existing Emulsify project. For more information about creating Emulsify projects, run "emulsify init --help"',
+    );
+  }
+  return project;
+}
+
 /**
  * Load and validate the current project's configured Emulsify system and variant.
  *
@@ -120,14 +132,9 @@ function formatPlatformExpressions(expressions: readonly string[]): string {
  */
 export async function withEmulsifySystem(
   actionLabel: string,
-  { refresh = false }: WithEmulsifySystemOptions = {},
+  { refresh = false, project }: WithEmulsifySystemOptions = {},
 ): Promise<EmulsifySystemContext> {
-  const emulsifyConfig = await getEmulsifyConfig();
-  if (!emulsifyConfig) {
-    throw new EmulsifySystemError(
-      'No Emulsify project detected. You must run this command within an existing Emulsify project. For more information about creating Emulsify projects, run "emulsify init --help"',
-    );
-  }
+  const emulsifyConfig = project ?? (await requireEmulsifyProject());
 
   const systemReference = emulsifyConfig.system;
   const variantReference = emulsifyConfig.variant;

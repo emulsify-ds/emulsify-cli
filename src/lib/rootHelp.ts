@@ -75,7 +75,17 @@ const sections: HelpSection[] = [
       {
         kind: 'command',
         label: 'component list',
-        description: 'Show what the installed system offers',
+        description: 'List components and mark installed ones',
+      },
+      {
+        kind: 'option',
+        label: '--installed',
+        description: 'List only installed components',
+      },
+      {
+        kind: 'option',
+        label: '--json',
+        description: 'Print available and installed names as JSON',
       },
       {
         kind: 'command',
@@ -90,12 +100,17 @@ const sections: HelpSection[] = [
       {
         kind: 'option',
         label: '-f, --force',
-        description: 'Replace an existing destination',
+        description: 'Reinstall and keep project changes',
       },
       {
         kind: 'option',
         label: '-y, --yes',
         description: 'Accept npm packages without prompting',
+      },
+      {
+        kind: 'option',
+        label: '--discard-changes',
+        description: 'Confirm replacing changed files',
       },
       {
         kind: 'option',
@@ -208,6 +223,21 @@ const sections: HelpSection[] = [
         description: 'Report npm packages without installing them',
       },
       {
+        kind: 'option',
+        label: '--skin <name|none>',
+        description: 'Choose a skin for the system install',
+      },
+      {
+        kind: 'option',
+        label: '--colorways <selection>',
+        description: 'Choose all, none, or comma-separated names',
+      },
+      {
+        kind: 'option',
+        label: '--extras <selection>',
+        description: 'Choose extra or group names, all, or none',
+      },
+      {
         kind: 'command',
         label: 'system detach',
         description: 'Detach the system and keep project components',
@@ -236,6 +266,26 @@ const sections: HelpSection[] = [
         kind: 'option',
         label: '--dry-run',
         description: 'Preview files and Git setup',
+      },
+    ],
+  },
+  {
+    heading: 'DESIGN',
+    rows: [
+      {
+        kind: 'command',
+        label: 'skin list | use | add | remove',
+        description: 'Manage the installed system’s skins',
+      },
+      {
+        kind: 'command',
+        label: 'colorway list | add | remove',
+        description: 'Manage the installed system’s colorways',
+      },
+      {
+        kind: 'command',
+        label: 'extra list | add | remove',
+        description: 'Manage optional extras by name or group',
       },
     ],
   },

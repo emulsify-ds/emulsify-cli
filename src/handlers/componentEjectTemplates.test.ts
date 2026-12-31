@@ -42,12 +42,12 @@ import { CANCEL_SYMBOL, multiselect } from '@clack/prompts';
 import { note } from '../lib/session.js';
 import { constants as fsConstants, promises as fs } from 'fs';
 import { basename, dirname, join, resolve } from 'path';
-import { pathExists } from 'fs-extra';
 
 import { EMULSIFY_PROJECT_CONFIG_FILE } from '../lib/constants.js';
 import log from '../lib/log.js';
 import expectToContainInOrder from '../testUtils/expectToContainInOrder.js';
 import findFileInCurrentPath from '../util/fs/findFileInCurrentPath.js';
+import pathExists from '../util/fs/pathExists.js';
 import { PromptCancelledError } from '../util/prompt/index.js';
 import type { ComponentType } from '../util/project/componentTypes.js';
 import { buildEjectableComponentTemplates } from '../util/project/componentTemplates/index.js';

@@ -24,7 +24,6 @@ import { CANCEL_SYMBOL, confirm, select, text } from '@clack/prompts';
 import { promises as fs } from 'fs';
 import { tmpdir } from 'os';
 import { join, normalize, resolve, sep } from 'path';
-import { pathExists } from 'fs-extra';
 import CliError from '../../lib/CliError.js';
 import log from '../../lib/log.js';
 import { markSessionMayHaveChanges, note } from '../../lib/session.js';
@@ -38,6 +37,7 @@ import type {
   EmulsifyVariant,
 } from '@emulsify-cli/config';
 import findFileInCurrentPath from '../fs/findFileInCurrentPath.js';
+import pathExists from '../fs/pathExists.js';
 import loadJsonFile from '../fs/loadJsonFile.js';
 import { PromptCancelledError } from '../prompt/index.js';
 
@@ -1189,8 +1189,9 @@ featured_item__content: 'This is the content area of the Featured Item component
     );
   });
 
-  it('writes Twig component files with byte-for-byte template content', async () => {
+  it('keeps the exact Twig component files without Core', async () => {
     expect.assertions(1);
+    loadJsonFileMock.mockResolvedValue(undefined);
     pathExistsMock.mockResolvedValue(false);
 
     await generateComponent(variant, projectConfig, 'featuredItem', {
@@ -1282,8 +1283,9 @@ export const featuredItem = () => featuredItemTwig(featuredItemData);
     ]);
   });
 
-  it('writes Twig SDC component files with byte-for-byte template content', async () => {
+  it('keeps the exact Twig SDC component files without Core', async () => {
     expect.assertions(2);
+    loadJsonFileMock.mockResolvedValue(undefined);
     pathExistsMock.mockResolvedValue(false);
     const expectedSdcJs = `/**
  * @file

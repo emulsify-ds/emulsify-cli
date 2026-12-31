@@ -4,11 +4,11 @@
 
 import { promises as fs } from 'fs';
 import { join } from 'path';
-import { pathExists } from 'fs-extra';
 
 import CliError from '../../lib/CliError.js';
 import log from '../../lib/log.js';
 import { EMULSIFY_PROJECT_TEMPLATES_FOLDER } from '../../lib/constants.js';
+import pathExists from '../fs/pathExists.js';
 import renderTemplate, {
   renderLegacyTemplate,
   type ComponentTemplateVars,

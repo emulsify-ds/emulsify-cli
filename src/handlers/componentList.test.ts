@@ -5,14 +5,21 @@
 jest.mock('../lib/log', () => jest.fn());
 jest.mock('../lib/session', () => ({ note: jest.fn() }));
 jest.mock('../util/project/getEmulsifyConfig', () => jest.fn());
+jest.mock('../util/fs/findFileInCurrentPath', () => jest.fn());
+jest.mock('../util/project/installTransaction', () => ({
+  readInstallLock: jest.fn(),
+}));
 jest.mock('../util/cache/getJsonFromCachedFile', () => jest.fn());
 jest.mock('../util/cache/cloneIntoCache', () => jest.fn());
 
 import type { EmulsifySystem } from '@emulsify-cli/config';
+import { join, resolve } from 'node:path';
 import log from '../lib/log.js';
 import { note } from '../lib/session.js';
 import { EMULSIFY_SYSTEM_CONFIG_FILE } from '../lib/constants.js';
 import getEmulsifyConfig from '../util/project/getEmulsifyConfig.js';
+import findFileInCurrentPath from '../util/fs/findFileInCurrentPath.js';
+import { readInstallLock } from '../util/project/installTransaction.js';
 import getJsonFromCachedFile from '../util/cache/getJsonFromCachedFile.js';
 import cloneIntoCache from '../util/cache/cloneIntoCache.js';
 import componentList, { formatComponentList } from './componentList.js';
@@ -23,6 +30,7 @@ const getEmulsifyConfigMock = getEmulsifyConfig as jest.Mock;
 const getJsonFromCachedFileMock = getJsonFromCachedFile as jest.Mock;
 const cloneIntoCacheMock = cloneIntoCache as jest.Mock;
 const cloneSystemMock = jest.fn();
+const root = resolve('component-list-project');
 
 const projectConfig = {
   project: {
@@ -63,6 +71,13 @@ const variant = {
   ],
 };
 
+const lock = {
+  repository: projectConfig.system.repository + '/',
+  checkout: 'previous',
+  installedOwners: ['skin:button', 'component:card', 'component:retired'],
+  files: {},
+};
+
 const system = {
   name: 'compound',
   homepage: 'https://example.com/compound',
@@ -83,6 +98,9 @@ describe('componentList', () => {
     cloneIntoCacheMock.mockReturnValue(cloneSystemMock);
     cloneSystemMock.mockResolvedValue(undefined);
     getEmulsifyConfigMock.mockResolvedValue(projectConfig);
+    jest
+      .mocked(findFileInCurrentPath)
+      .mockReturnValue(join(root, 'project.emulsify.json'));
     getJsonFromCachedFileMock.mockResolvedValue(system);
   });
 
@@ -94,6 +112,34 @@ describe('componentList', () => {
     );
   });
 
+  it('shows no installed components for a new project with a starter lock', async () => {
+    getEmulsifyConfigMock.mockResolvedValue({
+      project: projectConfig.project,
+      starter: projectConfig.starter,
+    });
+    const starterLock = {
+      repository: projectConfig.starter.repository,
+      checkout: 'a'.repeat(40),
+      installedOwners: [],
+      files: { 'button.twig': { sha256: 'b'.repeat(64), owners: [] } },
+    };
+    jest
+      .mocked(readInstallLock)
+      .mockResolvedValueOnce(starterLock)
+      .mockResolvedValueOnce(starterLock)
+      .mockResolvedValueOnce(starterLock);
+
+    await expect(componentList()).resolves.toBe('No components are installed.');
+    await expect(componentList({ installed: true })).resolves.toBe(
+      'No components are installed.',
+    );
+    expect(JSON.parse(await componentList({ json: true }))).toEqual({
+      available: [],
+      installed: [],
+    });
+    expect(cloneIntoCacheMock).not.toHaveBeenCalled();
+  });
+
   it('throws when no system is configured', async () => {
     getEmulsifyConfigMock.mockResolvedValueOnce({
       ...projectConfig,
@@ -102,6 +148,20 @@ describe('componentList', () => {
 
     await expect(componentList()).rejects.toThrow(
       'You must select and install a system before you can list components. To see a list of out-of-the-box systems, run "emulsify system list". You can install a system by running "emulsify system install [name]"',
+    );
+  });
+
+  it('still asks for a system when a detached project has a different lock', async () => {
+    getEmulsifyConfigMock.mockResolvedValueOnce({
+      project: projectConfig.project,
+      starter: projectConfig.starter,
+    });
+    jest.mocked(readInstallLock).mockResolvedValueOnce({
+      ...lock,
+      installedOwners: [],
+    });
+    await expect(componentList()).rejects.toThrow(
+      'You must select and install a system before you can list components.',
     );
   });
 
@@ -204,6 +264,62 @@ describe('componentList', () => {
     await expect(componentList()).resolves.toBe(
       '2 components across 1 structure',
     );
+  });
+
+  it('marks only component owners from the configured system and variant', async () => {
+    jest.mocked(readInstallLock).mockResolvedValueOnce(lock);
+    await componentList();
+    expect(readInstallLock).toHaveBeenCalledWith(root);
+    expect(noteMock).toHaveBeenCalledWith(
+      'base  ·  2 components\n  button\n  card    installed',
+      'Available components',
+    );
+  });
+
+  it('filters the displayed rows and summary with --installed', async () => {
+    jest.mocked(readInstallLock).mockResolvedValueOnce(lock);
+    await expect(componentList({ installed: true })).resolves.toBe(
+      '1 component across 1 structure',
+    );
+    expect(noteMock).toHaveBeenCalledWith(
+      'base  ·  1 component\n  card  installed',
+      'Installed components',
+    );
+  });
+
+  it('treats missing and foreign locks as having no installed components', async () => {
+    jest
+      .mocked(readInstallLock)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({
+        ...lock,
+        repository: 'https://example.com/other.git',
+      });
+    await expect(componentList({ installed: true })).resolves.toBe(
+      'No components are installed.',
+    );
+    expect(JSON.parse(await componentList({ json: true }))).toEqual({
+      available: ['button', 'card'],
+      installed: [],
+    });
+    expect(noteMock).not.toHaveBeenCalled();
+  });
+
+  it('returns both lists in manifest order without rendering a note for --json', async () => {
+    jest.mocked(readInstallLock).mockResolvedValueOnce({
+      ...lock,
+      installedOwners: [...lock.installedOwners, 'component:button'],
+    });
+    const output = await componentList({ json: true, refresh: true });
+    expect(JSON.parse(output)).toEqual({
+      available: ['button', 'card'],
+      installed: ['button', 'card'],
+    });
+    expect(noteMock).not.toHaveBeenCalled();
+    expect(logMock).not.toHaveBeenCalled();
+    expect(cloneIntoCacheMock).toHaveBeenCalledWith('systems', ['compound'], {
+      refresh: true,
+    });
   });
 
   it('does not write one loose line per component', async () => {

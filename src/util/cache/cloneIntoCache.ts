@@ -9,6 +9,7 @@ import CliError from '../../lib/CliError.js';
 
 import getCachedItemPath from './getCachedItemPath.js';
 import normalizeRepositoryUrl from './normalizeRepositoryUrl.js';
+import cloneRepository, { isCommitId } from '../cloneRepository.js';
 import getNonInteractiveGitEnvironment from '../getNonInteractiveGitEnvironment.js';
 
 type CacheMetadata = {
@@ -130,7 +131,7 @@ async function writeCacheMetadata(
 }
 
 function getRemoteRefCandidates(checkout: string | void): string[] {
-  if (!checkout) {
+  if (!checkout || checkout === 'HEAD') {
     return ['HEAD'];
   }
 
@@ -225,15 +226,16 @@ async function canReuseCacheEntry(
 
   try {
     const git = simpleGit(destination);
-    const origin = (await git.getRemotes(true)).find(
-      (remote) => remote.name === 'origin',
-    );
+    const [remotes, head] = await Promise.all([
+      git.getRemotes(true),
+      git.revparse(['HEAD']),
+    ]);
+    const origin = remotes.find((remote) => remote.name === 'origin');
     if (!origin || normalizeRepositoryUrl(origin.refs.fetch) !== repository) {
       return false;
     }
 
-    const localResolvedRef = (await git.revparse(['HEAD'])).trim();
-    if (localResolvedRef !== metadata.resolvedRef) {
+    if (head.trim() !== metadata.resolvedRef) {
       return false;
     }
   } catch {
@@ -245,6 +247,10 @@ async function canReuseCacheEntry(
   }
 
   const remoteRef = await getRemoteResolvedRef(repository, checkout);
+  // A pinned commit need not be advertised as a branch or tag by ls-remote.
+  if (remoteRef.status === 'missing' && checkout && isCommitId(checkout)) {
+    return metadata.resolvedRef.startsWith(checkout.toLowerCase());
+  }
   return (
     remoteRef.status === 'unavailable' ||
     (remoteRef.status === 'found' &&
@@ -301,14 +307,11 @@ export default function cloneIntoCache(
 
     try {
       const git = createNonInteractiveGit(CLONE_TIMEOUT_MS);
-      await git.clone(
+      await cloneRepository(
+        git,
         normalizedRepository,
         temporaryDestination,
-        checkout
-          ? {
-              '--branch': checkout,
-            }
-          : {},
+        checkout,
       );
 
       const resolvedRef = (

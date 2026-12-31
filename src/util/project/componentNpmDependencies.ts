@@ -9,11 +9,16 @@ import {
 import CliError from '../../lib/CliError.js';
 
 const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/u;
+
 const DEPENDENCY_SECTIONS = ['dependencies', 'devDependencies'] as const;
 const NON_SATISFYING_SECTIONS = [
   'optionalDependencies',
   'peerDependencies',
 ] as const;
+
+export function isNpmPackageName(name: string): boolean {
+  return name.length <= 214 && PACKAGE_NAME.test(name);
+}
 
 export type ComponentNpmDependency = {
   name: string;
@@ -152,7 +157,7 @@ export function collectComponentNpmDependencies(
     )) {
       const context = `System ${JSON.stringify(systemName)}, component ${JSON.stringify(component.name)}, npm package ${JSON.stringify(name)}`;
       try {
-        if (name.length > 214 || !PACKAGE_NAME.test(name)) {
+        if (!isNpmPackageName(name)) {
           throw new CliError(`${context} has an invalid npm package name.`);
         }
         if (!validRange(range)) {

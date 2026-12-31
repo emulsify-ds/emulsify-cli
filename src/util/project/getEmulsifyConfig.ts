@@ -1,6 +1,8 @@
 import type { EmulsifyProjectConfiguration } from '@emulsify-cli/config';
-import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
+import type { ErrorObject, ValidateFunction } from 'ajv';
 import { EMULSIFY_PROJECT_CONFIG_FILE } from '../../lib/constants.js';
+import createConfigAjv from '../createConfigAjv.js';
+import describeStructureRootErrors from '../describeStructureRootErrors.js';
 import findFileInCurrentPath from '../fs/findFileInCurrentPath.js';
 import loadJsonFile from '../fs/loadJsonFile.js';
 
@@ -15,8 +17,7 @@ async function getProjectConfigValidator(): Promise<ValidateFunction> {
         }),
         import('../../schemas/variant.json', { with: { type: 'json' } }),
       ]);
-    const ajv = new Ajv({ allErrors: true });
-    ajv.addSchema(variantSchema, 'variant.json');
+    const ajv = createConfigAjv(variantSchema, { allErrors: true });
     validateProjectConfig = ajv.compile(projectConfigSchema);
   }
 
@@ -42,7 +43,7 @@ async function validateEmulsifyConfig(
 ): Promise<EmulsifyProjectConfiguration> {
   const validate = await getProjectConfigValidator();
   if (!validate(config)) {
-    const errors = (validate.errors || [])
+    const errors = describeStructureRootErrors(validate.errors ?? [], config)
       .map(formatProjectConfigError)
       .join('; ');
 

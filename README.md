@@ -24,6 +24,45 @@ emulsify
 emulsify --help
 ```
 
+## What's New in 2.6
+
+- **Choose what to install.** The guided `emulsify system install` offers
+  [skins and colorways](./docs/systems.md#choose-skins-and-colorways) and
+  [extras](./docs/systems.md#choose-extras) when the system declares them.
+  Use `--skin`, `--colorways` and `--extras` in scripts. On a first install,
+  `--all` selects every component without adding extras. Change your
+  choices later with `emulsify skin`, `emulsify colorway` and `emulsify extra`.
+- **Keep your edits.** [Reinstalls](./docs/systems.md#reinstall-or-update-a-system)
+  update untouched files, restore missing files the system still supplies
+  and list the edited files they keep. Commit `emulsify.lock.json` with
+  `project.emulsify.json`. Ctrl-C rolls back file changes before the CLI
+  commits the lock. After a hard stop, [retry on the same computer](./docs/systems.md#interrupted-installs).
+- **Check compatibility.** An incompatible Node.js or package version stops
+  `system install` before project files change. If the CLI can't determine a
+  package version, it warns and continues. System authors can declare
+  [requirements](./docs/systems.md#package-requirements) with `requires`.
+  Set `"minimumCliVersion": "2.6.0"` when using the new manifest fields.
+- **See what's installed.** `emulsify component list` marks components in
+  the install lock. Use `--installed` to list only those or `--json` for
+  [both lists](./docs/systems.md#list-installed-components).
+- **Use Emulsify Core 5.** The CLI accepts `system.skin` in `project.emulsify.json`.
+  With Core 4 or later, new [Twig and Twig SDC stories](./docs/components.md#twig-stories)
+  from the built-in templates use `renderTwig()`.
+- **Faster startup and installs.** In our [benchmark](./docs/development.md#benchmark-the-cli)
+  against 2.5.0, the median time for `emulsify --version` fell from 106.3 ms
+  to 34.9 ms. `init` and `system install` download one revision for a branch
+  or tag. Commit IDs still use a [full clone](./docs/systems.md#checkout-and-cache).
+- **License.** The package now declares `GPL-2.0-or-later`. The license text
+  is unchanged.
+
+**Upgrading from 2.5.1?** The CLI requires Node.js 24 or later. Core 5.0.0
+requires Node.js 26.13.0 or later. If your Core project still uses CLI 2.5.1,
+run `npm update @emulsify/cli` before selecting a skin. Detach a configured
+system before reinstalling it. Without an install lock, the CLI keeps existing
+files that differ from the system's copies. Review the report before using
+`--discard-changes`. See the
+[2.6.0 release notes](./docs/releases/2.6.0.md#when-you-update) for the upgrade steps.
+
 ## Quick Start
 
 Create a Drupal starter project, install a system, and add components:
@@ -33,9 +72,18 @@ emulsify init "My Theme" ./web/themes/custom --platform drupal
 cd ./web/themes/custom/my_theme
 emulsify system install
 emulsify component list
+emulsify component list --installed
 emulsify component install card
 emulsify component create promo-card --directory molecules --type twig
 ```
+
+For systems that offer skins, use `emulsify skin list` to see your choices,
+`emulsify skin add <name>` to install a package, `emulsify skin use <name>` to
+select it, and `emulsify skin remove <name>` to remove an inactive skin.
+Use `emulsify skin use none` to build without a skin. Restart your development
+build and Storybook after switching. Systems that declare `skins.moduleDirectory`
+install the selected skin modules beside their components. See
+[skins and colorways](./docs/systems.md#declare-skins-and-colorways).
 
 Built-in platforms are `drupal`, `wordpress`, and `none`. For WordPress child themes, use the WordPress platform and starter:
 
@@ -61,7 +109,9 @@ Unless overridden, its required URL metadata uses obvious, schema-valid
 publishing.
 
 Set `minimumCliVersion` in `system.emulsify.json` to declare the earliest CLI
-version your system supports. See the adoption rule for `npmDependencies` in the
+version your system supports. Use a top-level `requires` map for packages a
+project needs before installation, such as `"requires": { "@emulsify/core": ">=5.0.0" }`.
+See the adoption rule for `npmDependencies` in the
 [system configuration guide](./docs/systems.md#system-repository-shape).
 
 Add `--dry-run` to preview the normalized target, every generated file, and
@@ -119,8 +169,8 @@ emulsify component eject-templates --all
 emulsify system detach --yes
 ```
 
-For component installation, provide either a component name or `--all`, and use
-`--force` when an existing destination should be replaced. Use `--skip-npm` with
+For component installation, provide either a component name or `--all`. Use
+`--force` to reinstall without the destination prompt. Use `--skip-npm` with
 `component install` or `system install` to report the
 [npm packages](./docs/components.md#npm-packages) and install them later.
 For component creation, provide the positional name plus `--type` and
@@ -163,7 +213,17 @@ Detailed documentation lives in [docs](./docs/README.md).
 | `emulsify system create [name]`             |                               | Creates a standalone component-system repository.                 |
 | `emulsify system install [name]`            |                               | Installs a system in the current Emulsify project.                |
 | `emulsify system detach`                    |                               | Detaches the system and keeps project components.                 |
-| `emulsify component list`                   | `emulsify component ls`       | Lists components available from the installed system and variant. |
+| `emulsify skin list`                        |                               | Lists installed and available skins.                              |
+| `emulsify skin use <name>`                  |                               | Switches to an installed skin, or to `none`.                      |
+| `emulsify skin add <name>`                  |                               | Installs a skin, its ancestors, and its assets.                   |
+| `emulsify skin remove <name>`               |                               | Removes an inactive, unmodified skin.                             |
+| `emulsify colorway list`                    |                               | Lists installed, available, and project-managed colorways.        |
+| `emulsify colorway add <name...>`           |                               | Installs one or more colorways.                                   |
+| `emulsify colorway remove [name...]`        |                               | Removes unmodified colorways.                                     |
+| `emulsify extra list`                       | `emulsify extras list`        | Lists installed and available extras by group.                    |
+| `emulsify extra add <name...>`              | `emulsify extras add`         | Installs extras and any missing components they need.             |
+| `emulsify extra remove [name...]`           | `emulsify extras remove`      | Removes unmodified extras and keeps their components.             |
+| `emulsify component list`                   | `emulsify component ls`       | Lists available components and marks installed ones.              |
 | `emulsify component install [name]`         | `emulsify component i [name]` | Installs one component from the installed system and variant.     |
 | `emulsify component create [name]`          | `emulsify component c [name]` | Creates a local component in the current Emulsify project.        |
 | `emulsify component eject-templates [type]` |                               | Writes editable built-in templates into the current project.      |
@@ -173,7 +233,15 @@ Detailed documentation lives in [docs](./docs/README.md).
 `@emulsify/core` package remains the owner of the canonical `emulsify-audit`
 machine interface, checks, findings, JSON schema, output, and exit behavior.
 See the [CLI reference](./docs/cli-reference.md#audit) and
-[Core audit documentation](https://github.com/emulsify-ds/emulsify-core/blob/develop/docs/audit.md).
+[Core audit documentation](https://github.com/emulsify-ds/emulsify-core/blob/main/docs/audit.md).
+
+## License
+
+Emulsify CLI is free software. You can redistribute it and change it under the
+terms of the GNU General Public License, version 2 or, at your option, any later
+version.
+
+See [LICENSE](./LICENSE) for the full text.
 
 ## Contributors
 

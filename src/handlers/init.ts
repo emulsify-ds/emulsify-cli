@@ -15,10 +15,12 @@ import {
 } from '../lib/constants.js';
 import getPlatformInfo from '../util/platform/getPlatformInfo.js';
 import getAvailableStarters from '../util/getAvailableStarters.js';
+import cloneRepository from '../util/cloneRepository.js';
 import loadJsonFile from '../util/fs/loadJsonFile.js';
 import writeToJsonFile from '../util/fs/writeToJsonFile.js';
 import strToMachineName from '../util/strToMachineName.js';
 import installDependencies from '../util/project/installDependencies.js';
+import { writeStarterLock } from '../util/project/installTransaction.js';
 import executeScript from '../util/fs/executeScript.js';
 import getInitSuccessMessageForPlatform from '../util/platform/getInitSuccessMessageForPlatform.js';
 import log from '../lib/log.js';
@@ -53,6 +55,7 @@ type InitializationPhase =
   | 'writing the project configuration'
   | 'installing dependencies'
   | 'executing the starter init hook'
+  | 'recording starter files'
   | 'removing the starter Git metadata';
 
 function isAlreadyExistsError(error: unknown): boolean {
@@ -252,17 +255,9 @@ export default async function init(
   try {
     progress.start(`Cloning ${repository}`);
 
-    // Clone the Emulsify starter into the target directory, and checkout
-    // the correct tag/branch/commit.
-    await git.clone(
-      repository,
-      target,
-      checkout
-        ? {
-            '--branch': checkout,
-          }
-        : {},
-    );
+    await cloneRepository(git, repository, target, checkout);
+    const starterGit = simpleGit({ baseDir: target, trimmed: false });
+    const starterCommit = (await starterGit.revparse(['HEAD'])).trim();
 
     // Preserve starter-provided settings while replacing the values that
     // describe this concrete generated project.
@@ -304,6 +299,9 @@ export default async function init(
       phase = 'executing the starter init hook';
       await executeScript(initPath);
     }
+
+    phase = 'recording starter files';
+    await writeStarterLock(target, repository, starterCommit, starterGit);
 
     // Remove the .git directory, as this is a starter kit. This step
     // should happen after dependencies are installed, and init scripts are

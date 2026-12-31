@@ -1,6 +1,5 @@
 import { existsSync, promises as fs } from 'fs';
-import { dirname, join } from 'path';
-import CliError from '../../lib/CliError.js';
+import { join } from 'path';
 
 type ReadyManifest = {
   status: 'ready';
@@ -162,65 +161,28 @@ function updateSource(
   return source.slice(0, end) + comma + property + source.slice(end);
 }
 
-export async function writeComponentNpmManifest(
+/**
+ * Plan the dependency edit without writing. The install transaction verifies
+ * the reviewed source and commits these bytes with the rest of the project.
+ */
+export function planComponentNpmManifest(
   manifest: ReadyManifest,
   additions: ReadonlyMap<string, string>,
-): Promise<void> {
+): { path: string; contents: string; expectedContents: string } {
   const { path, source, json } = manifest;
   const dependencies = new Map(
     Object.entries(isObject(json.dependencies) ? json.dependencies : {}),
   );
   const previousCount = dependencies.size;
   for (const [name, range] of additions) {
-    if (!dependencies.has(name)) {
-      dependencies.set(name, range);
-    }
+    if (!dependencies.has(name)) dependencies.set(name, range);
   }
-  if (dependencies.size === previousCount) {
-    return;
-  }
-
-  const temporaryPath = join(dirname(path), '.package.json.emulsify.tmp');
-  let temporaryFile;
-  try {
-    // The staging file also prevents two CLI writers from both passing the
-    // unchanged-source check before either renames over the manifest.
-    temporaryFile = await fs.open(temporaryPath, 'wx', 0o600);
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
-      throw new CliError(
-        `A package.json update is already staged at ${temporaryPath}. Wait for any running Emulsify installs to finish. If the file remains once they have finished, remove it and retry.`,
-      );
-    }
-    throw new CliError(`Unable to create ${temporaryPath}: ${String(error)}.`);
-  }
-
-  try {
-    try {
-      const mode = (await fs.stat(path)).mode & 0o7777;
-      await temporaryFile.writeFile(
-        updateSource(manifest, dependencies),
-        'utf8',
-      );
-      // chmod restores permission bits masked by the current process umask.
-      await temporaryFile.chmod(mode);
-      await temporaryFile.sync();
-    } finally {
-      await temporaryFile.close();
-    }
-    if ((await fs.readFile(path, 'utf8')) !== source) {
-      throw new CliError(
-        `${path} changed during installation. Re-run the command to apply the npm packages.`,
-      );
-    }
-    await fs.rename(temporaryPath, path);
-  } catch (error) {
-    let cleanup = '';
-    try {
-      await fs.rm(temporaryPath, { force: true });
-    } catch (cleanupError) {
-      cleanup = ` Temporary-file cleanup also failed: ${String(cleanupError)}`;
-    }
-    throw new CliError(`Unable to update ${path}: ${String(error)}.${cleanup}`);
-  }
+  return {
+    path,
+    expectedContents: source,
+    contents:
+      previousCount === dependencies.size
+        ? source
+        : updateSource(manifest, dependencies),
+  };
 }

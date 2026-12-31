@@ -4,6 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { hash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -188,6 +189,23 @@ function createComponentPackageProject(name, packageContents) {
   return root;
 }
 
+function createTwigStory(root, name, type) {
+  const result = runCli(root, [
+    'component',
+    'create',
+    name,
+    '--type',
+    type,
+    '--directory',
+    'components',
+  ]);
+  assert.equal(result.status, 0, commandFailure(`create ${type}`, result));
+  return readFileSync(
+    join(root, 'components', name, `${name}.stories.js`),
+    'utf8',
+  );
+}
+
 function recordNpmInvocations(exitCode = 0) {
   const bin = mkdtempSync(join(tempRoot, 'fake-npm-'));
   const recorder = join(bin, 'record-npm.cjs');
@@ -365,12 +383,30 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
     }
   });
 
-  test('prints the complete root help before exiting', () => {
-    const result = runCli(tempRoot, ['--help']);
+  test('explains the minimum Node version before loading a command', () => {
+    const preload = `Object.defineProperty(process.versions, 'node', { value: '22.0.0' });`;
+    const result = runCli(
+      tempRoot,
+      ['system', 'install'],
+      isolatedEnvironment(),
+      ['--import', `data:text/javascript,${encodeURIComponent(preload)}`],
+    );
 
-    assert.equal(result.status, 0, commandFailure('--help', result));
-    assert.equal(result.stderr, '');
-    assert.equal(result.stdout, expectedRootHelp);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.equal(
+      result.stderr,
+      "Emulsify CLI needs Node.js 24 or later. You're running 22.0.0.\n",
+    );
+  });
+
+  test('prints the complete root help for every root help spelling', () => {
+    for (const args of [[], ['--help'], ['-h'], ['help']]) {
+      const result = runCli(tempRoot, args);
+      assert.equal(result.status, 0, commandFailure(args.join(' '), result));
+      assert.equal(result.stderr, '');
+      assert.equal(result.stdout, expectedRootHelp);
+    }
   });
 
   test('does not emit ANSI escapes when root help is piped', () => {
@@ -495,13 +531,13 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
     );
   });
 
-  test('prints the package version', () => {
-    const result = runCli(tempRoot, ['--version']);
-
-    assert.equal(result.status, 0, commandFailure('--version', result));
-    assert.equal(result.stderr, '');
-    // The version is a value scripts read, so it prints as one plain line.
-    assert.equal(result.stdout.trim(), packageInfo.version);
+  test('prints the package version as one plain line', () => {
+    for (const flag of ['--version', '-V']) {
+      const result = runCli(tempRoot, [flag]);
+      assert.equal(result.status, 0, commandFailure(flag, result));
+      assert.equal(result.stderr, '');
+      assert.equal(result.stdout, `${packageInfo.version}\n`);
+    }
   });
 
   test('fails fast when component create has no name outside a TTY', () => {
@@ -1042,6 +1078,77 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
     );
   });
 
+  test('system install replaces untouched starter files after init and keeps project edits', () => {
+    const source = join(tempRoot, 'component-starter.git');
+    const repository = pathToFileURL(source).href;
+    const untouched = 'components/button/fixture.txt';
+    const edited = 'components/slider/fixture.txt';
+    createGitRepository(source, {
+      'package.json': json({ name: 'component-starter', private: true }),
+      'components/button/original.txt': 'starter button\n',
+      [edited]: 'starter slider\n',
+      '.cli/init.js': [
+        "const { renameSync } = require('node:fs');",
+        "renameSync('../components/button/original.txt', '../components/button/fixture.txt');",
+      ].join('\n'),
+    });
+
+    const init = runCli(projectsRoot, [
+      'init',
+      'Starter Files',
+      '--starter',
+      repository,
+      '--platform',
+      'none',
+      '--yes',
+    ]);
+    assert.equal(init.status, 0, commandFailure('init', init));
+    const root = join(projectsRoot, 'starter-files');
+    const read = (path) => readFileSync(join(root, path), 'utf8');
+    assert.match(read('project.emulsify.json'), /\}\n$/u);
+    const starter = JSON.parse(read('emulsify.lock.json'));
+    assert.equal(starter.repository, repository);
+    assert.equal(starter.checkout, git(source, ['rev-parse', 'HEAD']));
+    assert.deepEqual(starter.installedOwners, []);
+    assert.equal(starter.files['components/button/original.txt'], undefined);
+    for (const path of [untouched, edited, '.cli/init.js']) {
+      assert.deepEqual(starter.files[path], {
+        sha256: hash('sha256', read(path)),
+        owners: [],
+      });
+    }
+    const list = runCli(root, ['component', 'list', '--json']);
+    assert.equal(list.status, 0, commandFailure('component list --json', list));
+    assert.deepEqual(JSON.parse(list.stdout), { available: [], installed: [] });
+
+    writeFileSync(join(root, edited), 'project slider\n');
+    const install = runCli(root, [
+      'system',
+      'install',
+      '--repository',
+      systemRepository,
+      '--checkout',
+      'main',
+      '--all',
+      '--skip-npm',
+    ]);
+    assert.equal(install.status, 0, commandFailure('system install', install));
+    assert.match(
+      install.stdout,
+      /Files: 1 added, 1 updated, 1 kept, 0 restored, 0 unchanged, 0 deleted\./u,
+    );
+    assert.equal(read(untouched), 'button fixture\n');
+    assert.equal(read(edited), 'project slider\n');
+    const installed = JSON.parse(read('emulsify.lock.json'));
+    assert.equal(installed.repository, systemRepository);
+    assert.deepEqual(installed.files[untouched].owners, ['component:button']);
+    assert.equal(installed.files[edited].sha256, starter.files[edited].sha256);
+    assert.deepEqual(
+      installed.files['.cli/init.js'],
+      starter.files['.cli/init.js'],
+    );
+  });
+
   test('initializes a WordPress project with starter hook metadata', () => {
     const { env, log } = recordNpmInvocations();
     const result = runCli(
@@ -1230,6 +1337,7 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
           join(root, componentDocs),
           'Local project documentation\n',
         );
+        rmSync(join(root, componentDocs));
         const before = snapshotFiles(root);
         const args = ['component', 'install', 'card', '--force'];
         const preview = runCli(root, [...args, '--dry-run']);
@@ -1238,6 +1346,11 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
           0,
           commandFailure('component install --dry-run', preview),
         );
+        assert.match(
+          preview.stdout,
+          /Keep components\/card\/card\.twig.*system copy/u,
+        );
+        assert.match(preview.stdout, /Restore components\/card\/README\.md/u);
         assert.match(preview.stdout, /Component ID rewrites:/u);
         assert.match(preview.stdout, /components[/\\]card[/\\]card\.twig/u);
         assert.match(preview.stdout, /components[/\\]card[/\\]README\.md/u);
@@ -1251,7 +1364,26 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
         );
         assert.match(
           componentInstall.stdout,
-          /Rewrote 2 component ID references\./u,
+          /Rewrote 1 component ID reference\./u,
+        );
+        assert.match(
+          componentInstall.stdout,
+          /0 added, 0 updated, 1 kept, 1 restored, 0 unchanged/u,
+        );
+        assert.equal(
+          readFileSync(join(root, componentTwig), 'utf8'),
+          'Local project content\n',
+        );
+        assert.equal(
+          readFileSync(join(root, componentDocs), 'utf8'),
+          docs.replace(`${systemName}:`, `${machineName}:`),
+        );
+
+        const discard = runCli(root, [...args, '--discard-changes', '--yes']);
+        assert.equal(
+          discard.status,
+          0,
+          commandFailure('explicit discard', discard),
         );
         assert.deepEqual(snapshotFiles(root), installed);
       });
@@ -1540,6 +1672,84 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
       { swiper: '^11.2.0' },
     );
     assert.equal(existsSync(log), true);
+    const lock = JSON.parse(
+      readFileSync(join(root, 'emulsify.lock.json'), 'utf8'),
+    );
+    assert.match(
+      lock.files['components/slider/fixture.txt'].sha256,
+      /^[a-f0-9]{64}$/u,
+    );
+    assert.equal(
+      readFileSync(join(root, 'components', 'slider', 'fixture.txt'), 'utf8'),
+      'slider fixture\n',
+    );
+  });
+
+  test('keeps system files, config, lock and dependencies when npm fails', () => {
+    const name = 'system-npm-failure';
+    const root = createComponentPackageProject(name, json({ name }));
+    const configPath = join(root, 'project.emulsify.json');
+    const { project, starter } = JSON.parse(readFileSync(configPath, 'utf8'));
+    writeFileSync(configPath, json({ project, starter }));
+    const { env, log } = recordNpmInvocations(1);
+    const result = runCli(
+      root,
+      [
+        'system',
+        'install',
+        '--repository',
+        systemRepository,
+        '--checkout',
+        'main',
+        '--all',
+        '--yes',
+      ],
+      env,
+    );
+
+    assert.equal(
+      result.status,
+      1,
+      commandFailure('system install npm failure', result),
+    );
+    assert.match(
+      result.stderr,
+      /Run npm install --ignore-scripts in .* to finish installing the packages\./u,
+    );
+    assert.equal(existsSync(log), true);
+    assert.deepEqual(JSON.parse(readFileSync(configPath, 'utf8')).system, {
+      repository: systemRepository,
+      checkout: 'main',
+    });
+    assert.deepEqual(
+      JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).dependencies,
+      { swiper: '^11.2.0' },
+    );
+    const lock = JSON.parse(
+      readFileSync(join(root, 'emulsify.lock.json'), 'utf8'),
+    );
+    assert.match(
+      lock.files['components/slider/fixture.txt'].sha256,
+      /^[a-f0-9]{64}$/u,
+    );
+    assert.equal(
+      readFileSync(join(root, 'components', 'slider', 'fixture.txt'), 'utf8'),
+      'slider fixture\n',
+    );
+    const retry = runCli(
+      root,
+      ['component', 'install', 'slider', '--force', '--yes'],
+      env,
+    );
+    assert.equal(
+      retry.status,
+      0,
+      commandFailure('reinstall after npm failure', retry),
+    );
+    assert.match(
+      retry.stdout,
+      /0 added, 0 updated, 0 kept, 0 restored, 1 unchanged/u,
+    );
   });
 
   test('adds sorted npm packages and invokes npm once from the project root', () => {
@@ -1799,6 +2009,78 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
     assert.ok(generatedTemplate.includes('<span>{{ type }}</span>'));
   });
 
+  for (const [name, declared, installed, modern] of [
+    ['installed-core-five', '^3', '5.0.0', true],
+    ['declared-core-four', '^4.0.0', undefined, true],
+    ['older-core-allowed', '^3 || ^5', undefined, false],
+    ['no-core', undefined, undefined, false],
+  ]) {
+    test(`selects Twig and SDC stories for ${name}`, () => {
+      const root = createComponentPackageProject(
+        name,
+        json({ name, devDependencies: { '@emulsify/core': declared } }),
+      );
+      if (installed) {
+        const core = join(root, 'node_modules', '@emulsify', 'core');
+        mkdirSync(core, { recursive: true });
+        writeFileSync(join(core, 'package.json'), json({ version: installed }));
+      }
+
+      const twig = createTwigStory(root, 'card', 'twig');
+      const sdc = createTwigStory(root, 'promo-card', 'twig-sdc');
+      if (!modern) {
+        assert.doesNotMatch(twig + sdc, /renderTwig/);
+        assert.match(twig, /export const card = \(\) => cardTwig\(cardData\)/);
+        assert.match(sdc, /export const promoCard = .*=>\s*promoCardTwig\(/);
+        return;
+      }
+
+      for (const story of [twig, sdc]) {
+        assert.match(
+          story,
+          /import \{\s*renderTwig\s*\} from ['"]@emulsify\/core\/storybook['"]/,
+        );
+        assert.match(story, /export const Default\s*=\s*\{\s*\}/);
+      }
+      assert.match(twig, /args:\s*cardData/);
+      assert.match(twig, /render:\s*renderTwig\(cardTwig\)/);
+      assert.match(sdc, /render:\s*renderTwig\(promoCardTwig,\s*\{\s*context:/);
+      for (const prop of ['heading', 'content']) {
+        assert.ok(sdc.includes(`promo_card__${prop}.data`));
+        assert.ok(sdc.includes(`promo_card__${prop}: ${prop}`));
+      }
+    });
+  }
+
+  test('keeps existing Twig stories and ejected overrides when Core is upgraded', () => {
+    const name = 'story-upgrade';
+    const root = createComponentPackageProject(name, json({ name }));
+    const original = createTwigStory(root, 'card', 'twig');
+    const templates = join(root, '.cli', 'templates');
+    const eject = (type) => {
+      const result = runCli(root, ['component', 'eject-templates', type]);
+      assert.equal(result.status, 0, commandFailure(`eject ${type}`, result));
+      return join(templates, type, 'component.stories.js');
+    };
+    const override = eject('twig');
+    const custom = readFileSync(override, 'utf8') + '// Project override\n';
+    writeFileSync(override, custom);
+    writeFileSync(
+      join(root, 'package.json'),
+      json({ name, dependencies: { '@emulsify/core': '^5' } }),
+    );
+
+    const story = createTwigStory(root, 'tile', 'twig');
+    assert.match(story, /Project override/);
+    assert.doesNotMatch(story, /renderTwig/);
+    assert.equal(readFileSync(override, 'utf8'), custom);
+    assert.equal(
+      readFileSync(join(root, 'components', 'card', 'card.stories.js'), 'utf8'),
+      original,
+    );
+    assert.match(readFileSync(eject('twig-sdc'), 'utf8'), /renderTwig/);
+  });
+
   test('scaffolds the exact artifact set for every component type', () => {
     const componentCases = [
       {
@@ -1913,7 +2195,7 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
     const result = runCli(projectRoot, ['component', 'install', 'missing']);
 
     assert.equal(result.stdout, '');
-    assert.match(result.stderr, /Unable to install missing:/);
+    assert.match(result.stderr, /Cannot find cached install source .*missing/);
     assert.equal(existsSync(join(projectRoot, 'components', 'missing')), false);
 
     assert.notEqual(
@@ -1923,7 +2205,7 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
     );
   });
 
-  test('reports failure after a partial component install --all', () => {
+  test('leaves the project untouched when a component in --all cannot be staged', () => {
     const root = createComponentPackageProject(
       'partial-component-install',
       json({ name: 'partial-component-install' }),
@@ -1933,15 +2215,11 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
     config.project.platform = 'wordpress';
     config.variant.platform = 'wordpress';
     writeFileSync(configPath, json(config));
+    const before = snapshotFiles(root);
     const result = runCli(root, ['component', 'install', '--all']);
 
-    assert.equal(result.status, 1, commandFailure('partial install', result));
-    assert.match(result.stderr, /Unable to install missing:/u);
-    assert.match(result.stderr, /^Command failed\.$/mu);
-    assert.doesNotMatch(result.stderr, /No changes were made\./u);
-    assert.equal(
-      readFileSync(join(root, 'components', 'card', 'fixture.txt'), 'utf8'),
-      'card fixture\n',
-    );
+    assert.equal(result.status, 1, commandFailure('failed install', result));
+    assert.match(result.stderr, /Cannot find cached install source .*missing/u);
+    assert.deepEqual(snapshotFiles(root), before);
   });
 });

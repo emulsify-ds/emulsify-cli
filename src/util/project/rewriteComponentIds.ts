@@ -11,6 +11,34 @@ const twigReferenceExtensions = new Set([
   '.mdx',
 ]);
 
+/** Match the destination's extension even when the manifest renames a file. */
+export function createComponentIdRewriter(
+  systemName: string,
+  machineName: string,
+) {
+  const id = new RegExp(`(['"])${RegExp.escape(systemName)}:([\\w-]+)\\1`, 'g');
+  return (file: string, bytes: Buffer) => {
+    const unchanged = { bytes, count: 0 };
+    if (
+      systemName === machineName ||
+      !twigReferenceExtensions.has(extname(file)) ||
+      !bytes.includes(systemName)
+    )
+      return unchanged;
+    if (!isUtf8(bytes)) return unchanged;
+    const original = bytes.toString('utf8');
+    if (/[\x00-\x08\x0e-\x1f]/.test(original)) return unchanged;
+
+    let count = 0;
+    const rewritten = original.replace(id, (_match, quote, component) => {
+      count++;
+      return `${quote}${machineName}:${component}${quote}`;
+    });
+
+    return count ? { bytes: Buffer.from(rewritten), count } : unchanged;
+  };
+}
+
 /**
  * Rewrite quoted system component IDs in a copied file or directory. For a
  * preview, scan the cached source and return the same report without writing.
@@ -24,7 +52,7 @@ export default async function rewriteComponentIds(
   const report = { count: 0, files: [] as string[] };
   if (systemName === machineName) return report;
 
-  const id = new RegExp(`(['"])${RegExp.escape(systemName)}:([\\w-]+)\\1`, 'g');
+  const rewrite = createComponentIdRewriter(systemName, machineName);
 
   async function visit(file: string): Promise<void> {
     const stat = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => {
@@ -42,17 +70,7 @@ export default async function rewriteComponentIds(
 
     // Skip symlinks and anything other than a regular text file.
     if (!stat.isFile() || !twigReferenceExtensions.has(extname(file))) return;
-    const bytes = await fs.readFile(file);
-    if (!isUtf8(bytes)) return;
-    const original = bytes.toString('utf8');
-    if (/[\x00-\x08\x0e-\x1f]/.test(original)) return;
-
-    let count = 0;
-    const rewritten = original.replace(id, (_match, quote, component) => {
-      count++;
-      return `${quote}${machineName}:${component}${quote}`;
-    });
-
+    const { bytes: rewritten, count } = rewrite(file, await fs.readFile(file));
     if (count === 0) return;
     if (!dryRun) {
       const mode = stat.mode & 0o7777;

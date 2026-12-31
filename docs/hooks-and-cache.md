@@ -18,7 +18,8 @@ Execution timing:
 2. `project.emulsify.json` is written.
 3. Project dependencies are installed.
 4. `.cli/init.js` runs if present.
-5. The starter `.git` directory is removed.
+5. The CLI [records starter files](./project-initialization.md#starter-files) unless the starter supplies its own lock.
+6. The starter `.git` directory is removed.
 
 The hook working directory is the hook file directory, so relative file operations are resolved from `.cli/`.
 
@@ -44,6 +45,12 @@ The project root is the directory containing `project.emulsify.json`. If the hoo
 Use this hook for setup that must happen after a system has populated project files. Keep it idempotent because system installs may be repeated in local development or test projects.
 
 ## Local Cache
+
+Both `init` and `system install` clone only the tip of a requested branch
+or tag with `--depth 1 --single-branch`. The same applies to the starter's
+default branch. A commit ID can point further back in history, so the CLI
+clones the full repository and checks out that commit. Existing full clones
+in the system cache remain usable.
 
 System repositories are cloned into the Emulsify cache directory:
 

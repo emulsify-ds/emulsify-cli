@@ -1,7 +1,15 @@
 import type { Components } from '@emulsify-cli/config';
 import type { ListComponentHandlerOptions } from '@emulsify-cli/handlers';
+import { dirname } from 'node:path';
+import { EMULSIFY_PROJECT_CONFIG_FILE } from '../lib/constants.js';
 import { note } from '../lib/session.js';
-import { withEmulsifySystem } from './hofs/withEmulsifySystem.js';
+import normalizeRepositoryUrl from '../util/cache/normalizeRepositoryUrl.js';
+import findFileInCurrentPath from '../util/fs/findFileInCurrentPath.js';
+import { readInstallLock } from '../util/project/installTransaction.js';
+import {
+  requireEmulsifyProject,
+  withEmulsifySystem,
+} from './hofs/withEmulsifySystem.js';
 
 /**
  * Render a count with the right plural form.
@@ -44,10 +52,14 @@ function groupByStructure(components: Components): Map<string, Components> {
  * each one depends on. Showing both turns a flat list of names into something
  * you can plan an install from.
  *
- * @param components every component the variant offers.
+ * @param components components to display.
+ * @param installed names recorded in the project's install lock.
  * @returns a multi-line block grouped by structure.
  */
-export function formatComponentList(components: Components): string {
+export function formatComponentList(
+  components: Components,
+  installed: ReadonlySet<string> = new Set(),
+): string {
   if (components.length === 0) {
     return 'This variant offers no components.';
   }
@@ -72,6 +84,7 @@ export function formatComponentList(components: Components): string {
     for (const { name, required, dependency, npmDependencies } of group) {
       const packageNames = Object.keys(npmDependencies ?? {});
       const notes = [
+        ...(installed.has(name) ? ['installed'] : []),
         ...(required ? ['required'] : []),
         ...(dependency && dependency.length > 0
           ? [`needs ${dependency.join(', ')}`]
@@ -92,20 +105,62 @@ export function formatComponentList(components: Components): string {
  * Handler for the `component list` command.
  *
  * @param options.refresh whether to check the system remote before reusing its cache entry.
- * @returns a short summary of what the installed variant offers.
+ * @param options.installed whether to limit text output to installed components.
+ * @param options.json whether to emit both lists as JSON.
+ * @returns the text summary or a JSON document with both lists.
  * @throws {CliError} if the current project does not have a usable system and variant configuration.
  */
 export default async function componentList({
   refresh,
+  installed: installedOnly,
+  json,
 }: ListComponentHandlerOptions = {}): Promise<string> {
-  // Load the configured system and variant before printing available components.
-  const { variantConf } = await withEmulsifySystem('list components', {
-    refresh,
-  });
+  const project = await requireEmulsifyProject();
+  const configPath = findFileInCurrentPath(EMULSIFY_PROJECT_CONFIG_FILE);
+  const lock = configPath
+    ? await readInstallLock(dirname(configPath))
+    : undefined;
+  if (
+    !project.system &&
+    lock?.repository === project.starter.repository &&
+    lock.installedOwners.length === 0
+  ) {
+    return json
+      ? JSON.stringify({ available: [], installed: [] })
+      : 'No components are installed.';
+  }
 
-  const { components } = variantConf;
+  const { variantConf, emulsifyConfig } = await withEmulsifySystem(
+    'list components',
+    { refresh, project },
+  );
+  const owners = new Set(
+    lock &&
+      normalizeRepositoryUrl(lock.repository) ===
+        normalizeRepositoryUrl(emulsifyConfig.system.repository)
+      ? lock.installedOwners
+      : [],
+  );
+  const available = variantConf.components;
+  const installed = available.filter(({ name }) =>
+    owners.has(`component:${name}`),
+  );
+  const installedNames = installed.map(({ name }) => name);
+  if (json) {
+    return JSON.stringify({
+      available: available.map(({ name }) => name),
+      installed: installedNames,
+    });
+  }
 
-  note(formatComponentList(components), 'Available components');
+  if (installedOnly && installed.length === 0)
+    return 'No components are installed.';
+  const components = installedOnly ? installed : available;
+
+  note(
+    formatComponentList(components, new Set(installedNames)),
+    installedOnly ? 'Installed components' : 'Available components',
+  );
 
   const structureCount = groupByStructure(components).size;
 
