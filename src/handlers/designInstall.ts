@@ -137,7 +137,7 @@ export async function installDesignAssets(
       ? { colorwayMigration: getColorwayAssets(colorways, colorways.items) }
       : {}),
     discardChanges,
-    confirmDiscard: (files) => confirmDiscardFiles(files, yes),
+    confirmDiscard: (files, signal) => confirmDiscardFiles(files, yes, signal),
     projectWrites: [
       ...guardDesignConfig(context),
       ...(npmWrite ? [npmWrite] : []),

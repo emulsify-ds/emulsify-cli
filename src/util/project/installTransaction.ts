@@ -30,9 +30,13 @@ import {
 } from './planCachedInstall.js';
 import rewriteComponentIds from './rewriteComponentIds.js';
 
+import {
+  acquireInstallGuard,
+  stagePrefix,
+  watchInstallSignals,
+} from './installGuard.js';
+
 const lockName = 'emulsify.lock.json';
-const guardName = '.emulsify-install-running';
-const stagePrefix = '.emulsify-install-';
 
 export type InstallLock = {
   repository: string;
@@ -90,7 +94,10 @@ type InstallOptions = {
   preservePaths?: string[];
   dryRun?: boolean;
   discardChanges?: boolean;
-  confirmDiscard?: (files: InstallFileChange[]) => Promise<boolean>;
+  confirmDiscard?: (
+    files: InstallFileChange[],
+    signal: AbortSignal,
+  ) => Promise<boolean>;
   projectWrites?: ProjectWrite[];
   colorwayMigration?: ColorwayMigrationAsset[];
   /** Reconcile all files made optional on system installation. */
@@ -438,6 +445,7 @@ function installFileScope(
 async function stageFiles(
   options: InstallOptions,
   staging: string,
+  signal: AbortSignal,
 ): Promise<Map<string, StagedFile>> {
   const { items, repositoryRoot, projectRoot, systemName, machineName } =
     options;
@@ -445,6 +453,7 @@ async function stageFiles(
   let realRepositoryRoot: string | undefined;
   let sequence = 0;
   for (const item of items) {
+    signal.throwIfAborted();
     await checkParents(repositoryRoot, item.source);
     if (
       pathKey(repositoryRoot, item.source).split('/')[0].toLowerCase() ===
@@ -473,6 +482,7 @@ async function stageFiles(
       'Install destination',
     );
     await visitFiles(item.source, async (source, stat) => {
+      signal.throwIfAborted();
       const scope = installFileScope(item, source, projectRoot);
       if (!scope) return;
       const { owner, skinMove } = scope;
@@ -526,6 +536,7 @@ async function stageFiles(
       const folder = join(staging, 'input', String(sequence++));
       const staged = join(folder, basename(target));
       await fs.mkdir(folder, { recursive: true });
+      signal.throwIfAborted();
       await fs.copyFile(copyFrom, staged);
       await fs.chmod(staged, sourceStat.mode & 0o777);
       const { count } = await rewriteComponentIds(
@@ -657,6 +668,7 @@ async function planMerge(
   incoming: Map<string, StagedFile>,
   previous: InstallLock | undefined,
   staging: string,
+  signal: AbortSignal,
 ) {
   const { projectRoot, repository, checkout } = options;
   const sameSystem =
@@ -763,6 +775,7 @@ async function planMerge(
         moves.push({ path, ...skinMove });
     }
     for (const { path, legacy, owner, legacyOwner } of moves) {
+      signal.throwIfAborted();
       const input = incoming.get(path);
       if (owner && !input?.owners.has(owner)) continue;
       const entry = existing.get(legacy);
@@ -840,6 +853,7 @@ async function planMerge(
         files.push({ action: 'replace', path, migration });
       } else {
         const staged = join(staging, `moved-${migrationDeletes.length}`);
+        signal.throwIfAborted();
         await fs.copyFile(legacyTarget, staged);
         await fs.chmod(staged, before.mode);
         if (!sameSnapshot(before, await snapshot(staging, staged))) {
@@ -868,6 +882,7 @@ async function planMerge(
   }
 
   for (const path of [...candidates].sort()) {
+    signal.throwIfAborted();
     const input = incoming.get(path);
     const entry = existing.get(path);
     const legacyExtra = legacyExtraPaths.has(path);
@@ -985,11 +1000,13 @@ async function planMerge(
   }
 
   if (options.discardChanges && conflicts.length) {
+    signal.throwIfAborted();
     if (
       !options.dryRun &&
       options.confirmDiscard &&
       !(await options.confirmDiscard(
         conflicts.map(({ path, source }) => ({ action: 'keep', path, source })),
+        signal,
       ))
     ) {
       return {
@@ -1089,6 +1106,7 @@ async function applyMutations(
   root: string,
   staging: string,
   mutations: Mutation[],
+  signal: AbortSignal,
   beforeMetadata: () => Promise<Mutation[]>,
   onRollbackFailure: () => void,
 ): Promise<void> {
@@ -1100,6 +1118,7 @@ async function applyMutations(
   }[] = [];
 
   async function apply({ path, before, staged }: Mutation): Promise<void> {
+    signal.throwIfAborted();
     if (!sameSnapshot(await snapshot(root, path), before)) {
       throw new CliError(
         `"${path}" changed while preparing the install. Retry the command.`,
@@ -1111,6 +1130,7 @@ async function applyMutations(
       : undefined;
     if (backup && before?.kind === 'link') {
       // A symlink may have any target. Save the link itself, never its target.
+      signal.throwIfAborted();
       await fs.rename(path, backup);
       applied.push({ path, backup, after: undefined });
     } else if (backup) {
@@ -1119,6 +1139,7 @@ async function applyMutations(
     }
 
     const after = staged ? await snapshot(staging, staged) : undefined;
+    signal.throwIfAborted();
     if (staged) {
       await fs.rename(staged, path);
     } else if (before?.kind !== 'link') {
@@ -1131,7 +1152,12 @@ async function applyMutations(
 
   try {
     for (const mutation of mutations) await apply(mutation);
-    for (const mutation of await beforeMetadata()) await apply(mutation);
+    signal.throwIfAborted();
+    const metadata = await beforeMetadata();
+    for (const mutation of metadata) await apply(mutation);
+    // An unchanged lock needs no rename. Otherwise its rename commits the install.
+    if (!metadata.some(({ path }) => path === join(root, lockName)))
+      signal.throwIfAborted();
   } catch (error) {
     const failures: string[] = [];
     for (const { path, backup, after } of applied.reverse()) {
@@ -1195,25 +1221,17 @@ export async function runInstallTransaction(
   options: InstallOptions,
 ): Promise<InstallResult> {
   const root = resolve(options.projectRoot);
-  const guardPath = join(root, guardName);
   const lockPath = join(root, lockName);
-  let guard: Awaited<ReturnType<typeof fs.open>> | undefined;
+  const { signal, dispose } = watchInstallSignals();
+  let guard: Awaited<ReturnType<typeof acquireInstallGuard>> | undefined;
   let staging: string | undefined;
   let keepBackups = false;
   let committed = false;
   let failed = false;
 
   try {
-    if (!options.dryRun) {
-      try {
-        guard = await fs.open(guardPath, 'wx');
-      } catch (error) {
-        if (errorCode(error) !== 'EEXIST') throw error;
-        throw new CliError(
-          `Another Emulsify install is running in this project. If it has stopped, remove "${guardPath}" and retry.`,
-        );
-      }
-    }
+    if (!options.dryRun) guard = await acquireInstallGuard(root);
+    signal.throwIfAborted();
     staging = await fs.mkdtemp(
       join(options.dryRun ? tmpdir() : root, stagePrefix),
     );
@@ -1249,13 +1267,16 @@ export async function runInstallTransaction(
     const incoming = await stageFiles(
       { ...options, projectRoot: root },
       staging,
+      signal,
     );
     const plan = await planMerge(
       { ...options, projectRoot: root },
       incoming,
       previous,
       staging,
+      signal,
     );
+    signal.throwIfAborted();
     const { files, rewritten, rewriteFiles } = plan;
     if (plan.cancelled)
       return { files, rewritten, rewriteFiles, cancelled: true };
@@ -1285,11 +1306,13 @@ export async function runInstallTransaction(
       root,
       directory,
       plan.mutations,
+      signal,
       async () => {
         // Read config and package metadata again after merging all staged system
         // files. If either changed, roll back the entire file merge.
         const metadata: Mutation[] = [];
         for (const [index, write] of writes.entries()) {
+          signal.throwIfAborted();
           const mutation = await writeMetadata(root, directory, index, write);
           if (mutation) metadata.push(mutation);
         }
@@ -1300,6 +1323,7 @@ export async function runInstallTransaction(
           );
         }
         if (lockBefore?.signature !== sha256(lockSource)) {
+          signal.throwIfAborted();
           const staged = join(directory, 'new-lock');
           await fs.writeFile(
             staged,
@@ -1336,16 +1360,16 @@ export async function runInstallTransaction(
     }
     if (guard) {
       try {
-        await guard.close();
-        await fs.unlink(guardPath);
+        await guard.release();
       } catch (error) {
         cleanupFailure ??= error;
         log(
           'warn',
-          `Could not clear the install guard "${guardPath}": ${(error as Error).message}`,
+          `Could not clear the install guard "${guard.path}": ${(error as Error).message}`,
         );
       }
     }
+    dispose();
     if (!failed && !committed && cleanupFailure) throw cleanupFailure;
   }
 }

@@ -336,6 +336,7 @@ it('uses the same dry-run decisions for changed, missing, new, matching, and rem
         path: 'cta/removed-local.txt',
       }),
     ]),
+    expect.any(AbortSignal),
   );
   expect(await readInstallLock(projectRoot)).toEqual(after);
 
@@ -411,6 +412,63 @@ it('releases shared files only when the last owner is removed and refuses modifi
     refuseChanged: true,
   });
   expect(await fs.readdir(projectRoot)).toEqual([lockName]);
+});
+
+it.each([
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+  ['SIGHUP', 129],
+] as const)(
+  'rolls back on %s even if interrupted again during rollback',
+  async (signal, exitCode) => {
+    const config = 'project.emulsify.json';
+    await write(projectRoot, config, 'before');
+    await write(repositoryRoot, 'cta/file', 'original');
+    await install();
+    const initialLock = await read(lockName);
+    const listeners = process.listenerCount(signal);
+    await write(repositoryRoot, 'cta/file', 'updated');
+    await write(repositoryRoot, 'cta/nested/new', 'added');
+    rename.mockImplementation(async (from, to) => {
+      await realFs.rename(from, to);
+      if (to === join(projectRoot, config)) {
+        // First delivery follows the config write. The second follows its restore.
+        process.emit(String(from).includes('backup-') ? 'SIGINT' : signal);
+      }
+    });
+    await expect(
+      install({
+        projectWrites: [
+          { path: config, contents: 'after', expectedContents: 'before' },
+        ],
+      }),
+    ).rejects.toMatchObject({
+      message:
+        'Stopped before the install finished. Your project is unchanged.',
+      exitCode,
+    });
+    expect(process.listenerCount(signal)).toBe(listeners);
+    expect(await read(config)).toBe('before');
+    expect(await read('cta/file')).toBe('original');
+    expect(await read(lockName)).toBe(initialLock);
+    expect(await fs.readdir(join(projectRoot, 'cta'))).toEqual(['file']);
+    expect((await fs.readdir(projectRoot)).sort()).toEqual([
+      'cta',
+      lockName,
+      config,
+    ]);
+  },
+);
+
+it('finishes the install when a signal arrives after the lock rename', async () => {
+  await write(repositoryRoot, 'cta/file', 'installed');
+  rename.mockImplementation(async (from, to) => {
+    await realFs.rename(from, to);
+    if (to === join(projectRoot, lockName)) process.emit('SIGINT');
+  });
+  await install();
+  expect(await read('cta/file')).toBe('installed');
+  expect((await fs.readdir(projectRoot)).sort()).toEqual(['cta', lockName]);
 });
 
 it('rolls back installed files, config, and package.json when replacing the lock fails', async () => {

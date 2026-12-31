@@ -294,7 +294,7 @@ export default async function componentInstall(
     ...(skins ? { expectedLock: lock ?? null } : {}),
     dryRun,
     discardChanges,
-    confirmDiscard: (files) => confirmDiscardFiles(files, yes),
+    confirmDiscard: (files, signal) => confirmDiscardFiles(files, yes, signal),
     projectWrites,
   });
   if (report.cancelled)

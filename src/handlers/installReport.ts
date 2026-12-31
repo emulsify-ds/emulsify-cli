@@ -7,6 +7,7 @@ import { runPrompt } from '../util/prompt/index.js';
 export async function confirmDiscardFiles(
   files: InstallFileChange[],
   yes = false,
+  signal?: AbortSignal,
 ): Promise<boolean> {
   note(files.map(({ path }) => path).join('\n'), 'Changed project files');
   return runPrompt({
@@ -14,12 +15,16 @@ export async function confirmDiscardFiles(
       confirm({
         message: 'Discard the project changes in these files?',
         initialValue: false,
+        signal,
       }),
     nonInteractive: {
       error:
         'Discarding project changes requires confirmation. Pass --yes to accept.',
     },
     accept: { when: yes, value: true },
+  }).catch((error: unknown) => {
+    signal?.throwIfAborted();
+    throw error;
   });
 }
 

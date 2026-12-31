@@ -1082,7 +1082,8 @@ export default async function systemInstall(
       uninstallOwners,
       expectedLock: lock ?? null,
       discardChanges: options.discardChanges,
-      confirmDiscard: (files) => confirmDiscardFiles(files, options.yes),
+      confirmDiscard: (files, signal) =>
+        confirmDiscardFiles(files, options.yes, signal),
       projectWrites,
     });
     if (report.cancelled) return DECLINED_SUMMARY;
