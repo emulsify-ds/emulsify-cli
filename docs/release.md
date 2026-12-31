@@ -97,10 +97,21 @@ Node.js 26.13 or newer.
    `npm run release:verify`. This checks formatting and types, runs all tests
    and the build, checks package contents, smoke-tests the tarball and
    previews the release from Git history.
-2. **Publish Package** checks out the same SHA, rebuilds, runs a
-   semantic-release dry run and then runs semantic-release. It creates the
-   tag, publishes `@emulsify/cli` to npm and creates the GitHub release when
-   a release is due. A run with nothing to publish succeeds.
+2. **Publish Package** checks out the same SHA, rebuilds, runs
+   `npm run semantic-release -- --dry-run` and then runs
+   `npm run semantic-release`. A run with nothing to publish succeeds.
+
+`scripts/release.mjs` refuses all pull request runs and requires `--dry-run`
+outside CI. Before a real run it checks for `ACTIONS_ID_TOKEN_REQUEST_URL`
+and npm 11.5.1 or later. These checks run before `@semantic-release/core`
+can create a tag. The registry can still reject the workflow's identity
+at publish time.
+
+When a release is due, `@semantic-release/exec` uses the npm that comes with
+Node.js. It runs `npm version` with the predicted version,
+`--no-git-tag-version` and `--allow-same-version` in the workflow checkout.
+The engine creates and pushes the Git tag, then the plugin runs `npm publish`.
+After npm succeeds, `@semantic-release/github` creates the GitHub release.
 
 A new push leaves an active publication running. semantic-release checks
 whether the checkout is current with `main` before releasing.
@@ -114,25 +125,33 @@ Keep semantic-release, including its authenticated dry run, in that job.
 
 ## Recover After a Tag Was Created
 
-Pause further merges and check the failed run, its SHA and the tag. Check
-npm and GitHub separately. For example, for `v2.6.0` run these read-only checks.
+Pause further merges. Compare the failed run's SHA with the remote tag and
+check npm and GitHub separately. Replace `2.6.1` with the failed version in
+these read-only checks.
 
 ```bash
-git ls-remote origin refs/tags/v2.6.0
-npm view @emulsify/cli@2.6.0 version
-gh release view v2.6.0
+git ls-remote origin refs/tags/v2.6.1
+npm view @emulsify/cli@2.6.1 version
+gh release view v2.6.1
 ```
 
 - **npm has the version.** Preserve the tag and package. Repair any missing
   GitHub release using that tag and the reviewed notes. Ship code corrections
   in a new release.
-- **npm confirms the version was never published.** Rule out a registry
-  outage, authentication failure or a publish still in progress. A retry
-  with the tag in place can skip the release. Fix the underlying failure
-  and have a maintainer verify that the tag is orphaned before removing it.
-  If the failed SHA is still current, re-run **Publish** for that SHA.
-  If `main` has advanced, preview the current history and release from the
-  latest validated commit.
+- **npm has no such version.** Rule out a registry outage, a failed lookup
+  or a publish still in progress. A retry with the tag in place can skip
+  the release because the engine treats the tag as a completed release.
+  A maintainer must confirm the tag belongs to the failed run and the
+  version was never published before starting recovery.
+
+  1. Delete the orphaned tag from GitHub. Remove any local copy of that
+     tag before previewing the release again.
+  2. Fix the cause of the failure. For an npm sign-in error, check the
+     trusted publisher's repository and workflow filename, the release
+     job's OIDC permission and the npm version in the job log.
+  3. If the failed SHA is still the tip of `main`, re-run all jobs in
+     **Publish** for that SHA. If `main` has advanced, preview the current
+     history and use **Publish** for the latest validated commit.
 
 Confirm the npm version, Git tag and GitHub release agree before resuming
 merges.
