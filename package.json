@@ -57,7 +57,6 @@
     "@semantic-release/github": "^13.0.2",
     "@semantic-release/npm": "^14.0.1",
     "@semantic-release/release-notes-generator": "^15.0.1",
-    "@types/fs-extra": "^11.0.4",
     "@types/jest": "^30.0.0",
     "@types/node": "^26.6.12",
     "@types/semver": "^7.8.0",
@@ -78,7 +77,6 @@
     "ajv-formats": "^3.0.1",
     "colorette": "^2.0.20",
     "commander": "^15.1.0",
-    "fs-extra": "^11.4.1",
     "semver": "^7.8.6",
     "simple-git": "^4.3.0"
   }

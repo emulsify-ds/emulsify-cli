@@ -6,10 +6,10 @@ jest.mock('../../lib/log.js');
 
 import { promises as fs } from 'fs';
 import { join, resolve } from 'path';
-import { pathExists } from 'fs-extra';
 import CliError from '../../lib/CliError.js';
 import log from '../../lib/log.js';
 import { EMULSIFY_PROJECT_TEMPLATES_FOLDER } from '../../lib/constants.js';
+import pathExists from '../fs/pathExists.js';
 import resolveComponentTemplate from './resolveComponentTemplate.js';
 import type { ComponentTemplateVars } from './renderTemplate.js';
 

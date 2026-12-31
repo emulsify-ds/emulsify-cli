@@ -5,7 +5,6 @@ jest.mock('../fs/writeToJsonFile', () => jest.fn());
 jest.mock('./getEmulsifyConfig', () => jest.fn());
 
 import { promises as fs } from 'fs';
-import { copy, remove } from 'fs-extra';
 
 import { EMULSIFY_PROJECT_CONFIG_FILE } from '../../lib/constants.js';
 import findFileInCurrentPath from '../fs/findFileInCurrentPath.js';
@@ -17,8 +16,7 @@ const configPath = '/project/project.emulsify.json';
 const findFileInCurrentPathMock = findFileInCurrentPath as jest.Mock;
 const getEmulsifyConfigMock = getEmulsifyConfig as jest.Mock;
 const writeToJsonFileMock = writeToJsonFile as jest.Mock;
-const copyMock = copy as jest.Mock;
-const removeMock = remove as jest.Mock;
+const copyMock = fs.cp as jest.Mock;
 const mkdirMock = fs.mkdir as jest.Mock;
 const copyFileMock = fs.copyFile as jest.Mock;
 const renameMock = fs.rename as jest.Mock;
@@ -85,7 +83,6 @@ describe('unsetEmulsifyConfig', () => {
     expect(renameMock).not.toHaveBeenCalled();
     expect(rmMock).not.toHaveBeenCalled();
     expect(copyMock).not.toHaveBeenCalled();
-    expect(removeMock).not.toHaveBeenCalled();
   });
 
   it('throws without writing when no project configuration path is found', async () => {
@@ -95,7 +92,6 @@ describe('unsetEmulsifyConfig', () => {
 
     expect(writeToJsonFileMock).not.toHaveBeenCalled();
     expect(rmMock).not.toHaveBeenCalled();
-    expect(removeMock).not.toHaveBeenCalled();
   });
 
   it('throws without writing when the project configuration cannot be loaded', async () => {
@@ -105,7 +101,6 @@ describe('unsetEmulsifyConfig', () => {
 
     expect(writeToJsonFileMock).not.toHaveBeenCalled();
     expect(rmMock).not.toHaveBeenCalled();
-    expect(removeMock).not.toHaveBeenCalled();
   });
 
   it('preserves the complete configuration when no keys are requested', async () => {
@@ -114,6 +109,5 @@ describe('unsetEmulsifyConfig', () => {
     expect(writeToJsonFileMock).toHaveBeenCalledTimes(1);
     expect(writeToJsonFileMock).toHaveBeenCalledWith(configPath, projectConfig);
     expect(rmMock).not.toHaveBeenCalled();
-    expect(removeMock).not.toHaveBeenCalled();
   });
 });

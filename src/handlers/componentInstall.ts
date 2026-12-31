@@ -1,4 +1,3 @@
-import { pathExists } from 'fs-extra';
 import { dirname, resolve } from 'path';
 import { confirm, select } from '@clack/prompts';
 import log from '../lib/log.js';
@@ -29,6 +28,7 @@ import {
 } from '../util/project/installTransaction.js';
 import planProjectConfigWrite from '../util/project/planProjectConfigWrite.js';
 import findFileInCurrentPath from '../util/fs/findFileInCurrentPath.js';
+import pathExists from '../util/fs/pathExists.js';
 import { requireInteractiveTerminal, runPrompt } from '../util/prompt/index.js';
 import { withEmulsifySystem } from './hofs/withEmulsifySystem.js';
 
