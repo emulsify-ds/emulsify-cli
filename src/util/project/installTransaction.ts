@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Stats } from 'node:fs';
 import * as fs from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import {
   basename,
   dirname,
@@ -128,10 +127,9 @@ type FileContent = {
   originalHash?: string;
 };
 
-type StagedFile = FileContent & {
+type IncomingFile = FileContent & {
   source: string;
   sourceKey: string;
-  staged: string;
   owners: Set<string>;
   rewritten: number;
   skinMove?: { legacy: string; owner: string; legacyOwner: string };
@@ -146,6 +144,7 @@ type Snapshot = {
 type Mutation = {
   path: string;
   before: Snapshot | undefined;
+  content?: FileContent;
   staged?: string;
   renameFrom?: string;
 };
@@ -205,11 +204,66 @@ async function checkParents(root: string, path: string): Promise<void> {
   }
 }
 
+// Each phase gets a fresh cache. Siblings share the in-flight check (and
+// creation, during writes) so none can race ahead of a parent or a symlink.
+function parentCheck(
+  root: string,
+  create?: { created: string[]; signal: AbortSignal },
+) {
+  root = resolve(root);
+  const checked = new Map<string, Promise<boolean>>();
+  function directory(path: string): Promise<boolean> {
+    if (path === root) return Promise.resolve(true);
+    const pending = checked.get(path);
+    if (pending) return pending;
+    const check = directory(dirname(path)).then(async (present) => {
+      if (!present) return false;
+      let stat = await lstatIfPresent(path);
+      if (!stat) {
+        if (!create) return false;
+        create.signal.throwIfAborted();
+        try {
+          await fs.mkdir(path);
+          create.created.push(path);
+          return true;
+        } catch (error) {
+          if (errorCode(error) !== 'EEXIST') throw error;
+          stat = await fs.lstat(path);
+        }
+      }
+      if (!stat.isDirectory()) {
+        throw new CliError(
+          `Install path is blocked by "${path}", which is not a directory or is a symbolic link.`,
+        );
+      }
+      return true;
+    });
+    checked.set(path, check);
+    return check;
+  }
+
+  return (path: string) => {
+    const target = safeResolveWithin(root, path, 'Install path');
+    // Windows accepts alternate casing of the root. Keep the recursion
+    // anchored to its original spelling.
+    return directory(
+      dirname(
+        process.platform === 'win32'
+          ? join(root, relative(root, target))
+          : target,
+      ),
+    );
+  };
+}
+
 async function snapshot(
   root: string,
   path: string,
+  parents?: ReturnType<typeof parentCheck>,
 ): Promise<Snapshot | undefined> {
-  await checkParents(root, path);
+  if (parents) {
+    if (!(await parents(path))) return;
+  } else await checkParents(root, path);
   const stat = await lstatIfPresent(path);
   if (!stat) return undefined;
 
@@ -398,16 +452,16 @@ export async function writeStarterLock(
 
 async function visitFiles(
   path: string,
-  visit: (file: string, stat: Stats) => Promise<void>,
+  visit: (file: string) => Promise<void>,
+  entry?: Pick<Stats, 'isDirectory'>,
 ): Promise<void> {
-  const stat = await lstatIfPresent(path);
+  const stat = entry ?? (await lstatIfPresent(path));
   if (!stat) return;
-  if (!stat.isDirectory()) {
-    await visit(path, stat);
-    return;
-  }
-  for (const name of (await fs.readdir(path)).sort()) {
-    await visitFiles(join(path, name), visit);
+  if (!stat.isDirectory()) return visit(path);
+  const children = await fs.readdir(path, { withFileTypes: true });
+  children.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const child of children) {
+    await visitFiles(join(path, child.name), visit, child);
   }
 }
 
@@ -415,7 +469,7 @@ function installFileScope(
   item: InstallItem,
   source: string,
   projectRoot: string,
-): { owner: string; skinMove?: StagedFile['skinMove'] } | undefined {
+): { owner: string; skinMove?: IncomingFile['skinMove'] } | undefined {
   const modules = item.skinModules;
   if (!modules) return { owner: item.owner };
   const parts = relative(item.source, source).split(sep);
@@ -461,21 +515,21 @@ type SourceFile = {
   source: string;
   sourceKey: string;
   key: string;
-  stat: Stats;
   owner: string;
-  skinMove?: StagedFile['skinMove'];
+  skinMove?: IncomingFile['skinMove'];
 };
 
 async function listSources(
   { items, repositoryRoot, projectRoot }: InstallOptions,
   signal: AbortSignal,
 ) {
+  const parents = parentCheck(repositoryRoot);
   const groups = await mapLimit(
     items,
     concurrency,
     async (item) => {
       const files: SourceFile[] = [];
-      await checkParents(repositoryRoot, item.source);
+      await parents(item.source);
       if (
         pathKey(repositoryRoot, item.source).split('/')[0].toLowerCase() ===
         '.git'
@@ -504,37 +558,41 @@ async function listSources(
         item.destination,
         'Install destination',
       );
-      await visitFiles(item.source, async (source, stat) => {
-        signal.throwIfAborted();
-        const scope = installFileScope(item, source, projectRoot);
-        if (!scope) return;
-        const { owner, skinMove } = scope;
-        const target = safeResolveWithin(
-          projectRoot,
-          join(destination, relative(item.source, source)),
-          'Install destination',
-        );
-        const key = pathKey(projectRoot, target);
-        const sourceKey = pathKey(repositoryRoot, source);
-        if (
-          item.excludeExtras?.some((asset) =>
-            matchesExtraAsset(asset, key, sourceKey),
+      await visitFiles(
+        item.source,
+        async (source) => {
+          signal.throwIfAborted();
+          const scope = installFileScope(item, source, projectRoot);
+          if (!scope) return;
+          const { owner, skinMove } = scope;
+          const target = safeResolveWithin(
+            projectRoot,
+            join(destination, relative(item.source, source)),
+            'Install destination',
+          );
+          const key = pathKey(projectRoot, target);
+          const sourceKey = pathKey(repositoryRoot, source);
+          if (
+            item.excludeExtras?.some((asset) =>
+              matchesExtraAsset(asset, key, sourceKey),
+            )
           )
-        )
-          return;
-        if (isReservedPath(key)) {
-          throw new CliError(
-            `The system cannot install files at reserved project path "${key}".`,
-          );
-        }
-        if (key.includes('\\')) {
-          throw new CliError(
-            `The install path "${key}" must use forward slashes.`,
-          );
-        }
+            return;
+          if (isReservedPath(key)) {
+            throw new CliError(
+              `The system cannot install files at reserved project path "${key}".`,
+            );
+          }
+          if (key.includes('\\')) {
+            throw new CliError(
+              `The install path "${key}" must use forward slashes.`,
+            );
+          }
 
-        files.push({ source, sourceKey, key, stat, owner, skinMove });
-      });
+          files.push({ source, sourceKey, key, owner, skinMove });
+        },
+        stat,
+      );
       return files;
     },
     signal,
@@ -579,27 +637,32 @@ async function stageContent(
   await fs.chmod(staged, mode);
 }
 
-async function stageFiles(
+async function readFiles(
   options: InstallOptions,
-  staging: string,
   signal: AbortSignal,
-): Promise<Map<string, StagedFile>> {
+): Promise<Map<string, IncomingFile>> {
   const { repositoryRoot, systemName, machineName } = options;
   const rewrite = createComponentIdRewriter(systemName, machineName);
   const sources = await listSources(options, signal);
-  const incoming = new Map<string, StagedFile>();
+  // Discovery and reading are separate passes. Recheck the parents before
+  // opening files in case a cached directory was replaced by a link.
+  const parents = parentCheck(repositoryRoot);
+  const incoming = new Map<string, IncomingFile>();
   // Overlapping directories and shared assets can select a file more than once.
   const groups = Map.groupBy(sources, (file) => file.source);
   let realRepositoryRoot: Promise<string> | undefined;
   await mapLimit(
     [...groups.values()],
     concurrency,
-    async (group, index) => {
-      const { source, sourceKey, stat } = group[0];
+    async (group) => {
+      const { source, sourceKey } = group[0];
+      if (!(await parents(source))) {
+        throw new CliError(`Cannot find cached install source "${source}".`);
+      }
       let copyFrom = source;
       let copyRoot = repositoryRoot;
-      let sourceStat = stat;
-      if (stat.isSymbolicLink()) {
+      let sourceStat = await fs.lstat(source);
+      if (sourceStat.isSymbolicLink()) {
         copyRoot = await (realRepositoryRoot ??= fs.realpath(repositoryRoot));
         copyFrom = safeResolveWithin(
           copyRoot,
@@ -622,7 +685,7 @@ async function stageFiles(
       }
       signal.throwIfAborted();
       const original = await fs.readFile(copyFrom);
-      for (const [offset, { key, owner, skinMove }] of group.entries()) {
+      for (const { key, owner, skinMove } of group) {
         const earlier = incoming.get(key);
         if (earlier) {
           if (earlier.sourceKey !== sourceKey) {
@@ -649,10 +712,8 @@ async function stageFiles(
           owners: new Set([owner]),
           rewritten: count,
           skinMove,
-          staged: join(staging, `input-${index}-${offset}`),
         };
         incoming.set(key, input);
-        await stageContent(input, input.staged, key, rewrite, signal);
       }
     },
     signal,
@@ -799,7 +860,7 @@ async function needsRename(root: string, from: string, to: string) {
   );
 }
 
-// On case-sensitive volumes, makeParents creates any new directories and we
+// On case-sensitive volumes, the write phase creates new directories and we
 // move only managed files. Where the directories alias, correct their spelling
 // once, before renaming the files they contain.
 async function planParentRenames(
@@ -832,12 +893,12 @@ async function planParentRenames(
 
 async function planMerge(
   options: InstallOptions,
-  incoming: Map<string, StagedFile>,
+  incoming: Map<string, IncomingFile>,
   previous: InstallLock | undefined,
-  staging: string,
   signal: AbortSignal,
 ) {
   const { projectRoot, repository, checkout } = options;
+  const parents = parentCheck(projectRoot);
   const sameSystem =
     previous !== undefined &&
     normalizeRepositoryUrl(previous.repository) ===
@@ -914,7 +975,7 @@ async function planMerge(
   const conflicts: (InstallFileChange & {
     mutation: Mutation;
     entry?: InstallLock['files'][string];
-    input?: StagedFile;
+    input?: IncomingFile;
   })[] = [];
   const mutations: Mutation[] = [];
   const editedExtraRemovals: string[] = [];
@@ -923,7 +984,7 @@ async function planMerge(
   let rewritten = 0;
   const rewriteFiles: string[] = [];
 
-  function recordRewrites(path: string, input: StagedFile) {
+  function recordRewrites(path: string, input: IncomingFile) {
     if (!input.rewritten) return;
     rewritten += input.rewritten;
     rewriteFiles.push(path);
@@ -949,8 +1010,8 @@ async function planMerge(
       const kind = legacyOwner ? ('skin module' as const) : undefined;
       const legacyTarget = resolve(projectRoot, legacy);
       const target = resolve(projectRoot, path);
-      const before = await snapshot(projectRoot, legacyTarget);
-      const destination = await snapshot(projectRoot, target);
+      const before = await snapshot(projectRoot, legacyTarget, parents);
+      const destination = await snapshot(projectRoot, target, parents);
       const owned =
         entry &&
         owner &&
@@ -1011,7 +1072,7 @@ async function planMerge(
         mutations.push({
           path: target,
           before: undefined,
-          staged: input.staged,
+          content: input,
         });
         next.set(path, {
           sha256: input.sha256,
@@ -1021,16 +1082,16 @@ async function planMerge(
         recordRewrites(path, input);
         files.push({ action: 'replace', path, migration });
       } else {
-        const staged = join(staging, `moved-${migrationDeletes.length}`);
-        signal.throwIfAborted();
-        await fs.copyFile(legacyTarget, staged);
-        await fs.chmod(staged, before.mode);
-        if (!sameSnapshot(before, await snapshot(staging, staged))) {
-          throw new CliError(
-            `"${legacy}" changed while preparing the install. Retry the command.`,
-          );
-        }
-        mutations.push({ path: target, before: undefined, staged });
+        mutations.push({
+          path: target,
+          before: undefined,
+          content: {
+            copyFrom: legacyTarget,
+            copyRoot: projectRoot,
+            mode: before.mode,
+            sha256: before.signature,
+          },
+        });
         if (owned && input) {
           next.set(path, {
             ...entry,
@@ -1068,7 +1129,7 @@ async function planMerge(
     candidates.delete(from);
     const original = resolve(projectRoot, from);
     const target = resolve(projectRoot, path);
-    const before = await snapshot(projectRoot, original);
+    const before = await snapshot(projectRoot, original, parents);
     if (!before) continue;
     if (before.kind !== 'file') {
       throw new CliError(`Cannot rename "${from}": expected a regular file.`);
@@ -1089,7 +1150,20 @@ async function planMerge(
   }
   mutations.unshift(...parentRenames.values());
 
-  for (const path of [...candidates].sort()) {
+  const paths = [...candidates].sort();
+  const snapshots = await mapLimit(
+    paths,
+    concurrency,
+    async (path) => {
+      if (!incoming.has(path)) return;
+      return (
+        renamed.get(path) ??
+        snapshot(projectRoot, resolve(projectRoot, path), parents)
+      );
+    },
+    signal,
+  );
+  for (const [index, path] of paths.entries()) {
     signal.throwIfAborted();
     const input = incoming.get(path);
     const entry = existing.get(path);
@@ -1110,7 +1184,7 @@ async function planMerge(
     if (!input && (retained.length || shouldPreserve(path))) {
       // A shared helper stays installed, but an edit still blocks extra remove.
       if (options.refuseChanged && removingExtra) {
-        const current = await snapshot(projectRoot, target);
+        const current = await snapshot(projectRoot, target, parents);
         if (
           current &&
           (current.kind !== 'file' || current.signature !== entry.sha256)
@@ -1127,7 +1201,9 @@ async function planMerge(
       );
     }
 
-    const current = renamed.get(path) ?? (await snapshot(projectRoot, target));
+    const current = input
+      ? snapshots[index]
+      : await snapshot(projectRoot, target, parents);
     const currentHash =
       current?.kind === 'file' ? current.signature : undefined;
     // A previous install may have landed this file before it committed the lock.
@@ -1136,7 +1212,7 @@ async function planMerge(
       (currentHash === undefined ||
         (currentHash !== input?.sha256 && currentHash !== entry?.sha256));
     const from = input?.source;
-    const mutation = { path: target, before: current, staged: input?.staged };
+    const mutation = { path: target, before: current, content: input };
     const updated = input && {
       sha256: input.sha256,
       owners: fileOwners,
@@ -1190,7 +1266,7 @@ async function planMerge(
   for (const { path } of conflicts) refusal.add(path);
   for (const path of options.protectUntrackedAt ?? []) {
     if (shouldPreserve(pathKey(projectRoot, path))) continue;
-    await checkParents(projectRoot, path);
+    await parents(path);
     await visitFiles(path, async (file) => {
       const key = pathKey(projectRoot, file);
       if (shouldPreserve(key)) return;
@@ -1268,26 +1344,6 @@ async function planMerge(
   };
 }
 
-async function makeParents(
-  root: string,
-  path: string,
-  created: string[],
-): Promise<void> {
-  let parent = root;
-  for (const part of relative(root, dirname(path)).split(sep).filter(Boolean)) {
-    parent = join(parent, part);
-    const stat = await lstatIfPresent(parent);
-    if (!stat) {
-      await fs.mkdir(parent);
-      created.push(parent);
-    } else if (!stat.isDirectory()) {
-      throw new CliError(
-        `Cannot write "${path}": "${parent}" is not a directory or is a symbolic link.`,
-      );
-    }
-  }
-}
-
 async function writeMetadata(
   root: string,
   directory: string,
@@ -1327,6 +1383,8 @@ async function applyMutations(
   onRollbackFailure: () => void,
 ): Promise<void> {
   const created: string[] = [];
+  const parents = parentCheck(root, { created, signal });
+  let backupId = 0;
   const applied: {
     path: string;
     backup?: string;
@@ -1337,50 +1395,76 @@ async function applyMutations(
   async function apply({
     path,
     before,
+    content,
     staged,
     renameFrom,
   }: Mutation): Promise<void> {
     signal.throwIfAborted();
-    if (!sameSnapshot(await snapshot(root, renameFrom ?? path), before)) {
+    const current = renameFrom
+      ? await snapshot(root, renameFrom)
+      : await snapshot(root, path, parents);
+    if (!sameSnapshot(current, before)) {
       throw new CliError(
         `"${path}" changed while preparing the install. Retry the command.`,
       );
     }
-    await makeParents(root, path, created);
     if (renameFrom) {
+      await parents(path);
       if (!(await needsRename(root, renameFrom, path))) return;
       signal.throwIfAborted();
       await fs.rename(renameFrom, path);
       applied.push({ path, renameFrom, after: before });
       return;
     }
-    const backup = before
-      ? join(staging, `backup-${applied.length}`)
-      : undefined;
+    const backup = before ? join(staging, `backup-${backupId++}`) : undefined;
+    const record: (typeof applied)[number] = { path, backup, after: undefined };
     if (backup && before?.kind === 'link') {
       // A symlink may have any target. Save the link itself, never its target.
       signal.throwIfAborted();
       await fs.rename(path, backup);
-      applied.push({ path, backup, after: undefined });
+      applied.push(record);
     } else if (backup) {
       await fs.copyFile(path, backup);
       await fs.chmod(backup, before!.mode);
     }
 
-    const after = staged ? await snapshot(staging, staged) : undefined;
+    const after: Snapshot | undefined = content
+      ? { kind: 'file', signature: content.sha256, mode: content.mode }
+      : staged
+        ? await snapshot(staging, staged)
+        : undefined;
     signal.throwIfAborted();
     if (staged) {
       await fs.rename(staged, path);
     } else if (before?.kind !== 'link') {
       await fs.unlink(path);
     }
-    if (backup && before?.kind === 'link')
-      applied[applied.length - 1].after = after;
-    else applied.push({ path, backup, after });
+    record.after = after;
+    if (before?.kind !== 'link') applied.push(record);
   }
 
   try {
-    for (const mutation of mutations) await apply(mutation);
+    // A directory can change case before its children. Complete the renames
+    // in order before any writes to their destinations.
+    for (const mutation of mutations) {
+      if (mutation.renameFrom) await apply(mutation);
+    }
+    const writes = mutations.filter((mutation) => mutation.staged);
+    const deletes = mutations.filter(
+      (mutation) => !mutation.staged && !mutation.renameFrom,
+    );
+    // Distinct names may alias on disk. Preserve sequential snapshot checks
+    // in that rare case, and never delete migration sources before their copies.
+    const names = new Set(
+      writes.map(({ path }) => path.normalize('NFC').toLowerCase()),
+    );
+    await mapLimit(
+      writes,
+      names.size === writes.length ? concurrency : 1,
+      apply,
+      signal,
+    );
+    await mapLimit(deletes, concurrency, apply, signal);
     signal.throwIfAborted();
     const metadata = await beforeMetadata();
     for (const mutation of metadata) await apply(mutation);
@@ -1464,9 +1548,6 @@ export async function runInstallTransaction(
   try {
     if (!options.dryRun) guard = await acquireInstallGuard(root);
     signal.throwIfAborted();
-    staging = await fs.mkdtemp(
-      join(options.dryRun ? tmpdir() : root, stagePrefix),
-    );
     const lockBefore = await snapshot(root, lockPath);
     const previous = await readInstallLock(root);
     const previousContents = previous ? serializeLock(previous) : undefined;
@@ -1483,6 +1564,12 @@ export async function runInstallTransaction(
       ...write,
       path: safeResolveWithin(root, write.path, 'Project metadata destination'),
     }));
+    // Publish package changes before the system configuration, then the lock.
+    writes.sort(
+      (a, b) =>
+        Number(basename(b.path).toLowerCase() === 'package.json') -
+        Number(basename(a.path).toLowerCase() === 'package.json'),
+    );
     const writeKeys = new Set<string>();
     for (const { path } of writes) {
       const key = pathKey(root, path).toLowerCase();
@@ -1496,16 +1583,11 @@ export async function runInstallTransaction(
       writeKeys.add(key);
     }
 
-    const incoming = await stageFiles(
-      { ...options, projectRoot: root },
-      staging,
-      signal,
-    );
+    const incoming = await readFiles({ ...options, projectRoot: root }, signal);
     const plan = await planMerge(
       { ...options, projectRoot: root },
       incoming,
       previous,
-      staging,
       signal,
     );
     signal.throwIfAborted();
@@ -1533,7 +1615,29 @@ export async function runInstallTransaction(
     }
     if (options.dryRun) return { files, rewritten, rewriteFiles };
 
-    const directory = staging;
+    const directory = await fs.mkdtemp(join(root, stagePrefix));
+    staging = directory;
+    const rewrite = createComponentIdRewriter(
+      options.systemName,
+      options.machineName,
+    );
+    await mapLimit(
+      plan.mutations,
+      concurrency,
+      async (mutation, index) => {
+        if (!mutation.content) return;
+        const staged = join(directory, `input-${index}`);
+        await stageContent(
+          mutation.content,
+          staged,
+          mutation.path,
+          rewrite,
+          signal,
+        );
+        mutation.staged = staged;
+      },
+      signal,
+    );
     await applyMutations(
       root,
       directory,

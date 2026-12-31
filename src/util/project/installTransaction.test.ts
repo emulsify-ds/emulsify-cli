@@ -12,6 +12,9 @@ jest.mock('node:fs/promises', () => {
   const actual = jest.requireActual<typeof fs>('node:fs/promises');
   return {
     ...actual,
+    readdir: jest.fn(actual.readdir),
+    copyFile: jest.fn(actual.copyFile),
+    writeFile: jest.fn(actual.writeFile),
     readFile: jest.fn(actual.readFile),
     rename: jest.fn(actual.rename),
     rm: jest.fn(actual.rm),
@@ -62,6 +65,8 @@ function install(
 const read = (path: string) => fs.readFile(join(projectRoot, path), 'utf8');
 
 beforeEach(async () => {
+  jest.mocked(fs.copyFile).mockClear().mockImplementation(realFs.copyFile);
+  jest.mocked(fs.writeFile).mockClear().mockImplementation(realFs.writeFile);
   jest.mocked(fs.readFile).mockClear().mockImplementation(realFs.readFile);
   rename.mockImplementation(realFs.rename);
   rm.mockImplementation(realFs.rm);
@@ -146,6 +151,60 @@ it.each([1024, 64 * 1024])(
     );
   },
 );
+
+it('stages no files for a preview, kept edits or a matching install', async () => {
+  const large = 'x'.repeat(32 * 1024 + 1);
+  await write(repositoryRoot, 'cta/large.txt', large);
+  await write(repositoryRoot, 'cta/small.txt', 'small');
+  jest.mocked(fs.writeFile).mockClear();
+  await install({ dryRun: true });
+  expect(fs.writeFile).not.toHaveBeenCalled();
+  expect(fs.copyFile).not.toHaveBeenCalled();
+  await install();
+  expect(fs.copyFile).toHaveBeenCalledTimes(1);
+
+  await write(projectRoot, 'cta/large.txt', 'local');
+  jest.mocked(fs.copyFile).mockClear();
+  jest.mocked(fs.writeFile).mockClear();
+  const result = await install();
+  expect(result.files.map(({ action }) => action)).toEqual(['keep', 'skip']);
+  expect(fs.copyFile).not.toHaveBeenCalled();
+  expect(fs.writeFile).not.toHaveBeenCalled();
+});
+
+it('rejects a large staged copy that no longer matches the plan', async () => {
+  await write(repositoryRoot, 'cta/large.txt', 'a'.repeat(32 * 1024 + 1));
+  await write(repositoryRoot, 'cta/small.txt', 'incoming');
+  await write(projectRoot, 'cta/large.txt', 'local');
+  jest.mocked(fs.copyFile).mockImplementationOnce(async (from, to) => {
+    await realFs.copyFile(from, to);
+    await realFs.appendFile(to, 'changed during copy');
+  });
+  await expect(install({ discardChanges: true })).rejects.toThrow(
+    'changed while preparing the install',
+  );
+  expect(await read('cta/large.txt')).toBe('local');
+  expect(await fs.readdir(join(projectRoot, 'cta'))).toEqual(['large.txt']);
+  expect(await fs.readdir(projectRoot)).toEqual(['cta']);
+});
+
+it('rechecks destination contents after planning even for siblings', async () => {
+  await write(repositoryRoot, 'cta/b.txt', 'incoming');
+  await write(repositoryRoot, 'cta/a.txt', 'added');
+  await write(projectRoot, 'cta/b.txt', 'local');
+  await expect(
+    install({
+      discardChanges: true,
+      confirmDiscard: async () => {
+        await write(projectRoot, 'cta/b.txt', 'concurrent change');
+        return true;
+      },
+    }),
+  ).rejects.toThrow('changed while preparing the install');
+  expect(await read('cta/b.txt')).toBe('concurrent change');
+  expect(await fs.readdir(join(projectRoot, 'cta'))).toEqual(['b.txt']);
+  expect(await fs.readdir(projectRoot)).toEqual(['cta']);
+});
 
 describe('case-only changes on the project filesystem', () => {
   const oldPath = 'assets/Icon.svg';
@@ -938,6 +997,23 @@ it('rejects missing sources, conflicts and reserved destinations before making c
 });
 
 const posixOnly = process.platform === 'win32' ? it.skip : it;
+posixOnly(
+  'rejects a cached directory replaced by a link after discovery',
+  async () => {
+    await write(repositoryRoot, 'cta/file.txt', 'from cache');
+    await write(fixture, 'outside/file.txt', 'outside');
+    jest.mocked(fs.readdir).mockImplementationOnce(async (path, options) => {
+      const entries = await realFs.readdir(path, options);
+      const folder = join(repositoryRoot, 'cta');
+      await realFs.rename(folder, join(repositoryRoot, 'original'));
+      await realFs.symlink(join(fixture, 'outside'), folder);
+      return entries;
+    });
+    await expect(install()).rejects.toThrow('symbolic link');
+    expect(await fs.readdir(projectRoot)).toEqual([]);
+  },
+);
+
 posixOnly(
   'keeps local symlinks and never follows links out of the cache or the project',
   async () => {
