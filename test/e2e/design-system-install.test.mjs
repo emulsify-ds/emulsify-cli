@@ -13,22 +13,22 @@ import {
   writeProjectConfig,
 } from './design-fixture.mjs';
 
-test('system install uses the default skin and all legacy manifest colorways', () => {
+test('system install uses the default skin and all colorways', () => {
   const root = createProject('default-design');
   assert.equal(config(root).system.skin, 'linen');
   assert.equal(existsSync(join(root, 'design/skins/linen/skin.json')), true);
   assert.equal(existsSync(join(root, 'design/skins/silk')), false);
   assert.equal(read(root, 'assets/fonts/shared/sample.txt'), 'shared font\n');
-  assert.equal(read(root, 'design/themes/dawn.tokens.json'), 'dawn\n');
-  assert.equal(read(root, 'design/themes/dusk.tokens.json'), 'dusk\n');
-  assert.equal(read(root, 'design/themes/palette.tokens.json'), 'palette\n');
+  assert.equal(read(root, 'design/colorways/dawn.tokens.json'), 'dawn\n');
+  assert.equal(read(root, 'design/colorways/dusk.tokens.json'), 'dusk\n');
+  assert.equal(read(root, 'design/colorways/palette.tokens.json'), 'palette\n');
 });
 
-test('system install includes inherited skins and accepts the legacy selection flag', () => {
+test('system install includes inherited skins and only the selected colorways', () => {
   const root = createProject('selected-design', [
     '--skin',
     'silk',
-    '--themes',
+    '--colorways',
     'dusk',
   ]);
   assert.equal(config(root).system.skin, 'silk');
@@ -36,9 +36,12 @@ test('system install includes inherited skins and accepts the legacy selection f
   assert.equal(existsSync(join(root, 'design/skins/linen/skin.json')), true);
   assert.equal(existsSync(join(root, 'design/skins/velvet')), false);
   assert.equal(read(root, 'assets/fonts/shared/sample.txt'), 'shared font\n');
-  assert.equal(read(root, 'design/themes/dusk.tokens.json'), 'dusk\n');
-  assert.equal(read(root, 'design/themes/palette.tokens.json'), 'palette\n');
-  assert.equal(existsSync(join(root, 'design/themes/dawn.tokens.json')), false);
+  assert.equal(read(root, 'design/colorways/dusk.tokens.json'), 'dusk\n');
+  assert.equal(read(root, 'design/colorways/palette.tokens.json'), 'palette\n');
+  assert.equal(
+    existsSync(join(root, 'design/colorways/dawn.tokens.json')),
+    false,
+  );
 });
 
 test('system install skips all optional design files when both selections are none', () => {
@@ -52,7 +55,7 @@ test('system install skips all optional design files when both selections are no
   assert.match(original, /}\n$/);
   assert.equal(config(root).system.skin, 'none');
   assert.equal(existsSync(join(root, 'design/skins')), false);
-  assert.equal(existsSync(join(root, 'design/themes')), false);
+  assert.equal(existsSync(join(root, 'design/colorways')), false);
   assert.equal(existsSync(join(root, 'assets/fonts')), false);
   assert.match(read(root, 'design/base/_config.scss'), /\$layers: true/);
 
@@ -69,7 +72,6 @@ test('system install rejects design flags on variants without their declarations
   const root = writeProjectConfig('unsupported-design');
   for (const [flag, error] of [
     ['--skin', /does not declare skins/],
-    ['--themes', /does not declare colorways/],
     ['--colorways', /does not declare colorways/],
   ]) {
     assert.match(
@@ -81,16 +83,12 @@ test('system install rejects design flags on variants without their declarations
   }
 });
 
-test('system install reports conflicting colorway selection flags', () => {
-  const root = writeProjectConfig('conflicting-colorway-flags');
-  const output = installSystem(
-    root,
-    ['--colorways', 'dawn', '--themes', 'dusk'],
-    1,
-  );
+test('rejects unpublished colorway command and option names before installation', () => {
+  const root = writeProjectConfig('unknown-design-names');
+  assert.match(run(root, ['theme', 'list'], 1), /unknown command 'theme'/);
   assert.match(
-    output,
-    /--colorways and its legacy alias --themes cannot be used together/,
+    installSystem(root, ['--themes', 'none'], 1),
+    /unknown option '--themes'/,
   );
   assert.equal(config(root).system, undefined);
   assert.equal(existsSync(join(root, 'emulsify.lock.json')), false);

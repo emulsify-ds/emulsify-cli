@@ -119,11 +119,11 @@ it('treats a foreign or absent lock as having no installed owners', async () => 
     installedOwners: ['skin:plain'],
     files: {},
   });
-  expect((await loadDesignContext('list themes')).installedOwners).toEqual(
+  expect((await loadDesignContext('list colorways')).installedOwners).toEqual(
     new Set(),
   );
   expect(
-    (await loadDesignContext('list themes')).transaction.expectedLock,
+    (await loadDesignContext('list colorways')).transaction.expectedLock,
   ).toBeNull();
 });
 
@@ -132,7 +132,7 @@ it('uses the standard project error when configuration is absent', async () => {
   jest
     .mocked(withEmulsifySystem)
     .mockRejectedValue(new Error('No Emulsify project detected'));
-  await expect(loadDesignContext('list themes')).rejects.toThrow(
+  await expect(loadDesignContext('list colorways')).rejects.toThrow(
     'No Emulsify project',
   );
   expect(readFile).not.toHaveBeenCalled();

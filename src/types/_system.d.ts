@@ -194,7 +194,6 @@ export interface EmulsifySystem {
     skins?: Skins;
     colorways?: Colorways;
     extras?: Extras;
-    themes?: Colorways;
     [k: string]: unknown;
   }[];
   [k: string]: unknown;

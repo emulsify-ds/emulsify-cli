@@ -32,7 +32,7 @@ function git(cwd, ...args) {
 }
 
 const checkouts = {
-  branch: 'colorways',
+  branch: 'main',
   tag: 'v2.0.0',
   commit: '',
 };

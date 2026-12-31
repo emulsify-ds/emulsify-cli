@@ -18,12 +18,6 @@ export type DesignAsset = AssetPath & {
 
 type DesignSelection = { skins: SkinItem[]; colorways: ColorwayItem[] };
 
-export function getVariantColorways(
-  variant: EmulsifyVariant,
-): ColorwayConfig | undefined {
-  return variant.colorways ?? variant.themes;
-}
-
 /** Get the selected skin and its ancestors, with the oldest ancestor first. */
 export function getSkinChain(skins: SkinConfig, name: string): SkinItem[] {
   if (name === 'none') return [];
@@ -80,10 +74,10 @@ export function selectVariantDesign(
       'This system variant does not declare skins. Remove --skin and try again.',
     );
   }
-  const available = getVariantColorways(variant);
+  const available = variant.colorways;
   if (colorways !== undefined && !available) {
     throw new CliError(
-      'This system variant does not declare colorways. Remove --colorways or its legacy alias --themes and try again.',
+      'This system variant does not declare colorways. Remove --colorways and try again.',
     );
   }
 
@@ -157,6 +151,6 @@ export function getDesignInstallAssets(
 ): DesignAsset[] {
   return [
     ...skins.flatMap(getSkinAssets),
-    ...getColorwayAssets(getVariantColorways(variant), colorways),
+    ...getColorwayAssets(variant.colorways, colorways),
   ];
 }

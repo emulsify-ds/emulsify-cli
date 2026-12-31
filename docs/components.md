@@ -106,9 +106,9 @@ conflicting files. The CLI shows the affected paths and asks for confirmation.
 emulsify component install card --discard-changes
 ```
 
-For changes to system-managed color files, see
-[colorway commands](./cli-reference.md#colorway-list) and
-[system installation options](./cli-reference.md#system-install).
+Choose colorways with [`system install --colorways`](./cli-reference.md#system-install).
+Use [`emulsify colorway`](./cli-reference.md#colorway-list) to list, add, or
+remove them later.
 
 ## Non-Interactive Installation
 

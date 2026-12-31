@@ -144,23 +144,6 @@ describe('colorway commands', () => {
     expect(mockReadDirectory).not.toHaveBeenCalled();
   });
 
-  it('lists legacy manifest items alongside project files', async () => {
-    setContext(['colorway:light'], {
-      ...variantConf,
-      themes: variantConf.colorways,
-      colorways: undefined,
-    });
-    mockReadDirectory.mockResolvedValue(entries(['opal.tokens.json']));
-
-    await colorwayList();
-
-    expect(mockLog).toHaveBeenCalledWith(
-      'info',
-      'light (installed) · Light — Light colors',
-    );
-    expect(mockLog).toHaveBeenCalledWith('info', 'opal (project-managed)');
-  });
-
   it('finds custom mappings in both layouts and deduplicates their names', async () => {
     setContext(['colorway:light'], {
       ...variantConf,

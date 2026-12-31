@@ -193,8 +193,7 @@ belong to a declared structure. Installing more components later includes
 modules for the installed skins.
 `--colorways <name,name…>` installs the selected colorways and their shared
 files. `--colorways all` is the default, and
-`--colorways none` skips both the named and shared colorway files. `--themes`
-is a migration alias. Pass just one of the two flags.
+`--colorways none` skips both the named and shared colorway files.
 
 ```bash
 emulsify system install --repository /absolute/path/to/example-system --checkout v1.0.0 --skin air --colorways light,dark --yes
@@ -672,7 +671,6 @@ Each variant used by the CLI must include:
 | `files`                    | No       | General files copied during system install.                   |
 | `skins`                    | No       | Optional skin packages, inheritance, and the default skin.    |
 | `colorways`                | No       | Optional colorways, shared files, and a rebuild instruction. |
-| `themes`                   | No       | Legacy alias for `colorways`. Use just one per variant.      |
 | `extras`                   | No       | Optional groups of assets and their component dependencies.   |
 
 A `structureImplementations` entry can include an optional `storybook` key.

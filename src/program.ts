@@ -195,10 +195,6 @@ system
     'Install all, none, or a comma-separated list of colorways. Defaults to all.',
   )
   .option(
-    '--themes <all|none|names>',
-    'Legacy alias for --colorways. Use only one of these flags.',
-  )
-  .option(
     '--extras <all|none|names>',
     'Install all extras, none, or a comma-separated list of extra and group names. Defaults to none on first install.',
   )
@@ -394,7 +390,6 @@ skin
 
 const colorway = program
   .command('colorway')
-  .alias('theme')
   .description('Manage colorways for the installed system');
 colorway
   .command('list')

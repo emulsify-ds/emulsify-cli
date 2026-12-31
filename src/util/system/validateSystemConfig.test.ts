@@ -328,6 +328,7 @@ describe('validateSystemConfig', () => {
         {
           ...variant,
           futureVariantSetting: true,
+          themes: {},
           structureImplementations: [
             {
               ...variant.structureImplementations[0],
@@ -372,7 +373,7 @@ describe('validateSystemConfig', () => {
     expect(level).toBe('warn');
     for (const detail of [
       'system: futureSystemSetting',
-      'variant[0] ("drupal"): futureVariantSetting',
+      'variant[0] ("drupal"): futureVariantSetting, themes',
       'structure implementation "base": futureStructureSetting',
       'component "slider": futureComponentSetting',
       'directory "fonts": futureDirectorySetting',

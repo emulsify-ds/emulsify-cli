@@ -156,7 +156,6 @@ export interface EmulsifyVariant {
   skins?: Skins;
   colorways?: Colorways;
   extras?: Extras;
-  themes?: Colorways;
   [k: string]: unknown;
 }
 /**

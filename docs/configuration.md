@@ -145,9 +145,11 @@ order. It records the system repository and checkout, the installed
 component and asset selections, and each installed file's project-relative
 path, ownership, and SHA-256 hash after any component ID rewrites.
 
-New locks record named colorway owners as `colorway:<name>` and shared
-owners as `colorway-shared`. The CLI also reads prior `theme:<name>` and
-`theme-shared` owners and writes their canonical names on the next install.
+The lock records named colorway owners as `colorway:<name>` and shared
+owners as `colorway-shared`. Keep the lock when upgrading from a preview.
+The CLI converts older owner names and preserves the hashes of edited files
+when [moving colorway files](./systems.md#reinstall-or-update-a-system).
+
 When `skins.moduleDirectory` is set, a module's lock entry records both the
 skin and the component or general directory that provides its slot. The CLI
 uses that ownership to reconcile modules during component installs, skin

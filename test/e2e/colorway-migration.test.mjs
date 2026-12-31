@@ -4,17 +4,23 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   config,
-  createProject,
   installSystem,
   put,
   read,
   run,
+  writeProjectConfig,
 } from './design-fixture.mjs';
 
 const lockPath = 'emulsify.lock.json';
 const legacy = (filename) => `design/themes/${filename}`;
 const colorway = (filename) => `design/colorways/${filename}`;
 const detach = (root) => run(root, ['system', 'detach', '--yes']);
+
+function createPreviewProject(name, args) {
+  const root = writeProjectConfig(name);
+  installSystem(root, args, 0, 'preview');
+  return root;
+}
 
 function step97Lock(root) {
   const lock = JSON.parse(read(root, lockPath));
@@ -28,7 +34,7 @@ function step97Lock(root) {
 }
 
 test('reinstall migrates step-97 files and baselines together, then makes no further writes', () => {
-  const root = createProject('migrate-colorways', ['--skin', 'silk']);
+  const root = createPreviewProject('migrate-colorways', ['--skin', 'silk']);
   const before = step97Lock(root);
   put(root, legacy('dawn.tokens.json'), 'edited dawn\n');
   put(root, legacy('palette.tokens.json'), 'edited palette\n');
@@ -38,7 +44,7 @@ test('reinstall migrates step-97 files and baselines together, then makes no fur
   assert.match(run(root, ['colorway', 'list']), /dawn \(installed\)/);
 
   detach(root);
-  const report = installSystem(root, ['--skin', 'silk'], 0, 'colorways');
+  const report = installSystem(root, ['--skin', 'silk']);
   assert.match(
     report,
     /Migrated colorway file "design\/themes\/dawn.tokens.json"/,
@@ -77,6 +83,12 @@ test('reinstall migrates step-97 files and baselines together, then makes no fur
       before.files[legacy(file)].sha256,
     );
   }
+  assert.ok(lock.installedOwners.includes('colorway:dawn'));
+  assert.ok(lock.installedOwners.includes('colorway-shared'));
+  assert.ok(!lock.installedOwners.some((owner) => owner.startsWith('theme')));
+  assert.deepEqual(lock.files[colorway('palette.tokens.json')].owners, [
+    'colorway-shared',
+  ]);
   assert.deepEqual(lock.files[colorway('dawn.tokens.json')].owners, [
     'colorway:dawn',
   ]);
@@ -97,7 +109,7 @@ test('reinstall migrates step-97 files and baselines together, then makes no fur
   assert.equal(config(root).system.skin, 'linen');
 
   detach(root);
-  const repeated = installSystem(root, ['--skin', 'silk'], 0, 'colorways');
+  const repeated = installSystem(root, ['--skin', 'silk']);
   assert.match(
     repeated,
     /0 added, 0 updated, 2 kept, 0 restored, \d+ unchanged, 0 deleted/,
@@ -106,7 +118,7 @@ test('reinstall migrates step-97 files and baselines together, then makes no fur
 });
 
 test('path collisions survive discard and an identical reinstall without claiming the destination', () => {
-  const root = createProject('colorway-collision');
+  const root = createPreviewProject('colorway-collision');
   const before = step97Lock(root);
   put(root, legacy('dawn.tokens.json'), 'edited legacy\n');
   put(root, colorway('dawn.tokens.json'), 'edited destination\n');
@@ -116,7 +128,7 @@ test('path collisions survive discard and an identical reinstall without claimin
   let lockSource;
   for (let attempt = 0; attempt < 2; attempt++) {
     detach(root);
-    const report = installSystem(root, ['--discard-changes'], 0, 'colorways');
+    const report = installSystem(root, ['--discard-changes']);
     assert.match(
       report,
       /collision from "design\/themes\/dawn.tokens.json" to "design\/colorways\/dawn.tokens.json"/,
@@ -151,15 +163,9 @@ test('path collisions survive discard and an identical reinstall without claimin
   );
 });
 
-test('a fresh canonical manifest supports subsets, none, and command aliases', () => {
-  const root = createProject('canonical-colorways', ['--themes', 'none']);
-  detach(root);
-  installSystem(
-    root,
-    ['--colorways', 'dusk', '--skin', 'velvet'],
-    0,
-    'colorways',
-  );
+test('installs a subset, adds and removes colorways, and reinstalls with none', () => {
+  const root = writeProjectConfig('selected-colorways');
+  installSystem(root, ['--colorways', 'dusk', '--skin', 'velvet']);
   assert.equal(config(root).system.skin, 'velvet');
   assert.equal(read(root, colorway('dusk.tokens.json')), 'dusk\n');
   assert.equal(existsSync(join(root, colorway('dawn.tokens.json'))), false);
@@ -167,26 +173,24 @@ test('a fresh canonical manifest supports subsets, none, and command aliases', (
     run(root, ['colorway', 'add', 'missing'], 1),
     /Unknown colorway "missing"/,
   );
-  run(root, ['theme', 'add', 'dawn']);
+  run(root, ['colorway', 'add', 'dawn']);
   assert.equal(read(root, colorway('dawn.tokens.json')), 'dawn\n');
   run(root, ['colorway', 'remove', '--all']);
   assert.equal(existsSync(join(root, colorway('palette.tokens.json'))), false);
   detach(root);
-  installSystem(
-    root,
-    ['--colorways', 'none', '--skin', 'none'],
-    0,
-    'colorways',
-  );
+  installSystem(root, ['--colorways', 'none', '--skin', 'none']);
   assert.equal(config(root).system.skin, 'none');
   assert.equal(existsSync(join(root, colorway('colorways.json'))), false);
 });
 
 test('none moves project-owned mappings and prints rebuild guidance without installing shared files', () => {
-  const root = createProject('custom-only-colorways', ['--themes', 'none']);
+  const root = createPreviewProject('custom-only-colorways', [
+    '--colorways',
+    'none',
+  ]);
   put(root, legacy('custom.tokens.json'), 'local mapping\n');
   detach(root);
-  const report = installSystem(root, ['--colorways', 'none'], 0, 'colorways');
+  const report = installSystem(root, ['--colorways', 'none']);
   assert.match(report, /npm run tokens:build to rebuild colorway tokens/);
   assert.equal(read(root, colorway('custom.tokens.json')), 'local mapping\n');
   assert.equal(existsSync(join(root, colorway('palette.tokens.json'))), false);

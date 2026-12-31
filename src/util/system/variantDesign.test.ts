@@ -229,36 +229,6 @@ describe('variant design validation', () => {
     },
   );
 
-  it('accepts a legacy themes manifest and uses canonical install owners', async () => {
-    const legacy = { ...base, themes: colorways };
-    const input = manifest(legacy);
-    await expect(validateSystemConfig(input)).resolves.toEqual({
-      valid: true,
-      systemConfig: input,
-    });
-    const selection = selectVariantDesign(legacy, { colorways: 'dark' });
-    expect(getDesignInstallAssets(legacy, selection)).toEqual([
-      { ...colorways.files[0], kind: 'file', owner: 'colorway-shared' },
-      { ...colorways.items[1].files[0], kind: 'file', owner: 'colorway:dark' },
-    ]);
-  });
-
-  it('reports a variant declaring both colorways and legacy themes', async () => {
-    await expect(
-      validateSystemConfig(manifest({ ...variant, themes: colorways })),
-    ).resolves.toMatchObject({
-      valid: false,
-      errors: [
-        expect.objectContaining({
-          instancePath: '/variants/0/colorways',
-          message: expect.stringContaining(
-            'cannot declare both colorways and legacy themes',
-          ),
-        }),
-      ],
-    });
-  });
-
   it('validates and retains an explicit legacy destination on a colorway file', async () => {
     const p = asset('colors/palette.json');
     function migrated(legacyDestinationPath: string) {

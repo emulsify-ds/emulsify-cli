@@ -16,7 +16,6 @@ import {
 import { logComponentIdRewrites } from '../util/project/rewriteComponentIds.js';
 import {
   getColorwayAssets,
-  getVariantColorways,
   type DesignAsset,
   type SkinItem,
 } from '../util/system/variantDesign.js';
@@ -114,7 +113,7 @@ export async function installDesignAssets(
   addedSkins?: SkinItem[],
 ): Promise<boolean> {
   const { repositoryRoot } = context.transaction;
-  const colorways = getVariantColorways(context.variantConf);
+  const { colorways } = context.variantConf;
   const skinModules = addedSkins
     ? { skins: addedSkins, moduleOwners: [...context.installedOwners] }
     : {

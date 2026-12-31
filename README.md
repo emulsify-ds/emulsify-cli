@@ -35,9 +35,8 @@ emulsify --help
   those components or `--json` for [both lists](./docs/systems.md#list-installed-components).
 - Choose a skin and colorways during `system install` with `--skin` and
   `--colorways`. Use `emulsify skin` to switch or manage installed skins and
-  `emulsify colorway` to list, add, or remove colorways. [System install options](./docs/systems.md#choose-skins-and-colorways)
-- `emulsify theme` and `--themes` remain migration aliases for `emulsify colorway`
-  and `--colorways`. [Colorway commands](./docs/cli-reference.md#colorway-list)
+  [`emulsify colorway`](./docs/cli-reference.md#colorway-list) to list, add, or
+  remove colorways. [System install options](./docs/systems.md#choose-skins-and-colorways)
 - Choose tools, guides, or other optional assets with `system install --extras`.
   Use `emulsify extra` to list, add, or remove them later. [Choose Extras](./docs/systems.md#choose-extras)
 - System and component reinstalls preserve edits and restore missing files that
@@ -199,9 +198,9 @@ Detailed documentation lives in [docs](./docs/README.md).
 | `emulsify skin use <name>`                  |                               | Switches to an installed skin, or to `none`.                      |
 | `emulsify skin add <name>`                  |                               | Installs a skin, its ancestors, and its assets.                   |
 | `emulsify skin remove <name>`               |                               | Removes an inactive, unmodified skin.                             |
-| `emulsify colorway list`                    | `emulsify theme list`         | Lists installed, available, and project-managed colorways.        |
-| `emulsify colorway add <name...>`           | `emulsify theme add`          | Installs one or more colorways.                                   |
-| `emulsify colorway remove [name...]`        | `emulsify theme remove`       | Removes unmodified colorways.                                     |
+| `emulsify colorway list`                    |                               | Lists installed, available, and project-managed colorways.        |
+| `emulsify colorway add <name...>`           |                               | Installs one or more colorways.                                   |
+| `emulsify colorway remove [name...]`        |                               | Removes unmodified colorways.                                     |
 | `emulsify extra list`                       | `emulsify extras list`        | Lists installed and available extras by group.                    |
 | `emulsify extra add <name...>`              | `emulsify extras add`         | Installs extras and any missing components they need.             |
 | `emulsify extra remove [name...]`           | `emulsify extras remove`      | Removes unmodified extras and keeps their components.             |
