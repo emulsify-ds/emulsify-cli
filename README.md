@@ -215,7 +215,7 @@ Detailed documentation lives in [docs](./docs/README.md).
 `@emulsify/core` package remains the owner of the canonical `emulsify-audit`
 machine interface, checks, findings, JSON schema, output, and exit behavior.
 See the [CLI reference](./docs/cli-reference.md#audit) and
-[Core audit documentation](https://github.com/emulsify-ds/emulsify-core/blob/develop/docs/audit.md).
+[Core audit documentation](https://github.com/emulsify-ds/emulsify-core/blob/main/docs/audit.md).
 
 ## License
 

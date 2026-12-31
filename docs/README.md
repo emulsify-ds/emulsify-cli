@@ -14,6 +14,6 @@ These docs expand on the short project README and are organized by the task a pr
 | [Component Template Overrides](./component-template-overrides.md) | Ejecting built-in `component create` templates and customizing them at the project level.                              |
 | [Hooks And Cache](./hooks-and-cache.md)                           | Understanding starter hooks, system install hooks, script execution, and the `~/.emulsify/cache` repository cache.     |
 | [Development](./development.md)                                   | Setting up this repository, understanding source layout, and running checks.                                           |
-| [Release](./release.md)                                           | Understanding CI, develop version bumps, semantic-release, and npm publishing.                                         |
+| [Release](./release.md)                                           | Choosing pull request titles, previewing release notes, and publishing to npm from `main`.                             |
 | [Contributors](./contributors.md)                                 | Viewing project contributors moved out of the root README.                                                             |
 | [Website Usage Copy](./emulsify-info-cli-updates.md)              | Copy-ready usage content for the `emulsify.info` CLI page.                                                             |

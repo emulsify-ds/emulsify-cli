@@ -1,10 +1,10 @@
 # Pull Request
 
-> **Title requirement:** Every pull request targeting `main` must have a
-> release-producing conventional title whose release type matches the complete
-> change, such as `fix(scope): ...` or `feat(scope): ...`. CI evaluates the
-> title as a prospective squash commit; if squash merging is used, the title
-> becomes the release-bearing commit.
+> The pull request title becomes the squash commit. Use a conventional title
+> that covers the largest release required by the commits. For pull requests
+> into `main`, check the **Package** job summary before merging. A `fix:` title
+> publishes a patch, a `feat:` title publishes a minor release, and a `docs:`
+> title publishes nothing.
 
 ## Summary
 
@@ -26,5 +26,4 @@
 
 - [ ] I added or updated tests for behavior changes.
 - [ ] I updated documentation for user-facing changes.
-- [ ] I did not manually change the package version; the release workflow owns
-      it.
+- [ ] I left the package version to the release workflow.

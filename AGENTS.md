@@ -19,9 +19,9 @@ Before you report a change as finished, run `npm run verify` and report its resu
 
 ## Rules for every task
 
-- Merging to `main` starts the npm publication workflow. Leave merges to `main`, version changes, tags, and `npm run semantic-release` to a maintainer.
-- A version mismatch from `npm run release:analyze` is expected when the release workflow's version bump has yet to land.
-- Branch from the branch the task names, and open the pull request against it. If the task names none, use `develop`.
+- Branch from the branch the task names, and open the pull request against it. If the task names none, use `main`.
+- Choose a [conventional pull request title](docs/release.md#pull-request-titles) that covers the largest release required by the commits. The title becomes the squash commit.
+- Merging to `main` can publish to npm. Leave merges to `main`, version changes, tags, and `npm run semantic-release` to a maintainer. Use `npm run release:analyze` for a safe preview.
 - Leave the Husky hooks on. `git push` runs the full test suite, so allow a few minutes for it.
 - Run the CLI by hand only in a temporary project with a temporary home directory, as [Run the CLI by hand](docs/development.md#run-the-cli-by-hand) shows.
 - Ask before you add a runtime dependency, remove or rename a command or flag, or change the format of `project.emulsify.json` or `emulsify.lock.json`. Existing projects depend on all of these.
