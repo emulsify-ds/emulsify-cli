@@ -136,6 +136,7 @@ type Mutation = {
   path: string;
   before: Snapshot | undefined;
   staged?: string;
+  renameFrom?: string;
 };
 
 function errorCode(error: unknown): string | undefined {
@@ -666,6 +667,82 @@ async function findColorwayMoves(
   return [...managed.values(), ...custom.values()];
 }
 
+/** Pair a retired spelling with exactly one incoming spelling. */
+function caseChanges(
+  existing: Map<string, unknown>,
+  incoming: Map<string, unknown>,
+) {
+  const previous = new Map<string, string>();
+  const changes = new Map<string, string>();
+  for (const path of existing.keys()) {
+    if (incoming.has(path)) continue;
+    const key = path.toLowerCase();
+    previous.set(key, previous.has(key) ? '' : path);
+  }
+  for (const path of incoming.keys()) {
+    if (existing.has(path)) continue;
+    const key = path.toLowerCase();
+    const from = previous.get(key);
+    if (from === undefined) continue;
+    if (!from || changes.has(from)) {
+      throw new CliError(
+        `Ambiguous change of case for "${path}". Check the system's file names.`,
+      );
+    }
+    changes.set(from, path);
+  }
+  return changes;
+}
+
+// On a case-insensitive volume both spellings resolve to the same entry.
+// Never rename over a separate file, even if the contents happen to match.
+async function needsRename(root: string, from: string, to: string) {
+  await checkParents(root, to);
+  const target = await lstatIfPresent(to);
+  if (!target) return true;
+  const source = await fs.lstat(from);
+  if (source.dev === target.dev && source.ino === target.ino) {
+    const names = await fs.readdir(dirname(to));
+    if (!names.includes(basename(to))) return true;
+    // A killed installer may already have moved the file.
+    if (!names.includes(basename(from)) || from === to) return false;
+  }
+  throw new CliError(
+    `Cannot rename "${from}" to "${to}": the destination already exists.`,
+  );
+}
+
+// On case-sensitive volumes, makeParents creates any new directories and we
+// move only managed files. Where the directories alias, correct their spelling
+// once, before renaming the files they contain.
+async function planParentRenames(
+  root: string,
+  from: string,
+  to: string,
+  renames: Map<string, Mutation>,
+) {
+  const parts = from.split('/');
+  const target = to.split('/');
+  for (let i = 0; i < target.length - 1; i++) {
+    if (parts[i] === target[i]) continue;
+    const original = join(root, ...parts.slice(0, i + 1));
+    const path = join(root, ...target.slice(0, i + 1));
+    const stat = await lstatIfPresent(path);
+    if (!stat || !stat.isDirectory()) break;
+    const source = await fs.lstat(original);
+    if (stat.dev !== source.dev || stat.ino !== source.ino) break;
+    if (!renames.has(path) && (await needsRename(root, original, path))) {
+      renames.set(path, {
+        path,
+        renameFrom: original,
+        before: await snapshot(root, original),
+      });
+    }
+    parts[i] = target[i];
+  }
+  return join(root, ...parts);
+}
+
 async function planMerge(
   options: InstallOptions,
   incoming: Map<string, StagedFile>,
@@ -886,6 +963,45 @@ async function planMerge(
     }
   }
 
+  // Resolve case changes before the deletion pass, regardless of sort order.
+  const renamed = new Map<string, Snapshot>();
+  const parentRenames = new Map<string, Mutation>();
+  for (const [from, path] of caseChanges(existing, incoming)) {
+    signal.throwIfAborted();
+    if (!candidates.has(path) || !next.has(from)) continue;
+    const entry = existing.get(from)!;
+    const source = incoming.get(path)!.sourceKey;
+    existing.set(
+      path,
+      entry.source?.toLowerCase() === source.toLowerCase()
+        ? { ...entry, source }
+        : entry,
+    );
+    next.delete(from);
+    candidates.delete(from);
+    const original = resolve(projectRoot, from);
+    const target = resolve(projectRoot, path);
+    const before = await snapshot(projectRoot, original);
+    if (!before) continue;
+    if (before.kind !== 'file') {
+      throw new CliError(`Cannot rename "${from}": expected a regular file.`);
+    }
+    const renameFrom = await planParentRenames(
+      projectRoot,
+      from,
+      path,
+      parentRenames,
+    );
+    if (
+      renameFrom !== target &&
+      (await needsRename(projectRoot, renameFrom, target))
+    ) {
+      mutations.push({ path: target, renameFrom, before });
+      renamed.set(path, before);
+    }
+  }
+  mutations.unshift(...parentRenames.values());
+
   for (const path of [...candidates].sort()) {
     signal.throwIfAborted();
     const input = incoming.get(path);
@@ -924,7 +1040,7 @@ async function planMerge(
       );
     }
 
-    const current = await snapshot(projectRoot, target);
+    const current = renamed.get(path) ?? (await snapshot(projectRoot, target));
     const currentHash =
       current?.kind === 'file' ? current.signature : undefined;
     // A previous install may have landed this file before it committed the lock.
@@ -971,7 +1087,11 @@ async function planMerge(
         : !current && entry
           ? 'restore'
           : 'replace';
-    files.push({ action, path, source: from });
+    files.push({
+      action: action === 'skip' && renamed.has(path) ? 'replace' : action,
+      path,
+      source: from,
+    });
     if (action !== 'skip') {
       mutations.push(mutation);
       recordRewrites(path, input);
@@ -1121,17 +1241,30 @@ async function applyMutations(
   const applied: {
     path: string;
     backup?: string;
+    renameFrom?: string;
     after: Snapshot | undefined;
   }[] = [];
 
-  async function apply({ path, before, staged }: Mutation): Promise<void> {
+  async function apply({
+    path,
+    before,
+    staged,
+    renameFrom,
+  }: Mutation): Promise<void> {
     signal.throwIfAborted();
-    if (!sameSnapshot(await snapshot(root, path), before)) {
+    if (!sameSnapshot(await snapshot(root, renameFrom ?? path), before)) {
       throw new CliError(
         `"${path}" changed while preparing the install. Retry the command.`,
       );
     }
     await makeParents(root, path, created);
+    if (renameFrom) {
+      if (!(await needsRename(root, renameFrom, path))) return;
+      signal.throwIfAborted();
+      await fs.rename(renameFrom, path);
+      applied.push({ path, renameFrom, after: before });
+      return;
+    }
     const backup = before
       ? join(staging, `backup-${applied.length}`)
       : undefined;
@@ -1167,12 +1300,15 @@ async function applyMutations(
       signal.throwIfAborted();
   } catch (error) {
     const failures: string[] = [];
-    for (const { path, backup, after } of applied.reverse()) {
+    for (const { path, backup, renameFrom, after } of applied.reverse()) {
       try {
         if (!sameSnapshot(await snapshot(root, path), after)) {
           throw new Error('the file changed after the CLI wrote it');
         }
-        if (backup) await fs.rename(backup, path);
+        if (renameFrom) {
+          if (await needsRename(root, path, renameFrom))
+            await fs.rename(path, renameFrom);
+        } else if (backup) await fs.rename(backup, path);
         else await fs.unlink(path);
       } catch (restoreError) {
         failures.push(`"${path}": ${(restoreError as Error).message}`);
@@ -1200,10 +1336,10 @@ async function pruneEmptyDirectories(
   mutations: Mutation[],
 ): Promise<void> {
   const directories = new Set<string>();
-  for (const { path, staged } of mutations) {
+  for (const { path, staged, renameFrom } of mutations) {
     if (staged) continue;
     for (
-      let directory = dirname(path);
+      let directory = dirname(renameFrom ?? path);
       directory !== root;
       directory = dirname(directory)
     ) {

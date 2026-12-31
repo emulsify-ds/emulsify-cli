@@ -106,6 +106,88 @@ it('sorts file paths, records SHA-256 of rewritten contents, and leaves matching
   expect(await fs.readdir(projectRoot)).toEqual(['cta', lockName].sort());
 });
 
+describe('case-only changes on the project filesystem', () => {
+  const oldPath = 'assets/Icon.svg';
+  const newPath = 'assets/icon.svg';
+  const installAt = (path: string, dryRun = false) =>
+    install({ items: [item('icon.svg', path)], dryRun });
+  const names = () => fs.readdir(join(projectRoot, 'assets'));
+
+  beforeEach(async () => {
+    await write(repositoryRoot, 'icon.svg', 'original');
+    await installAt(oldPath);
+  });
+
+  it.each([
+    ['original', 'original', 'replace'],
+    ['original', 'new', 'replace'],
+    ['edited', 'new', 'keep'],
+  ])(
+    'moves the entry and preserves edits (%s on disk, %s incoming)',
+    async (local, incoming, action) => {
+      await write(projectRoot, oldPath, local);
+      await write(repositoryRoot, 'icon.svg', incoming);
+      const originalLock = await read(lockName);
+      const preview = await installAt(newPath, true);
+      expect(await names()).toEqual(['Icon.svg']);
+      expect(await read(lockName)).toEqual(originalLock);
+      const result = await installAt(newPath);
+      expect(result.files).toEqual(preview.files);
+      expect(result.files).toMatchObject([{ path: newPath, action }]);
+      expect(await names()).toEqual(['icon.svg']);
+      expect(await read(newPath)).toBe(action === 'keep' ? local : incoming);
+      const lock = await read(lockName);
+      expect(JSON.parse(lock).files).toEqual({
+        [newPath]: {
+          sha256: createHash('sha256')
+            .update(action === 'keep' ? 'original' : incoming)
+            .digest('hex'),
+          owners: ['component:cta'],
+          source: 'icon.svg',
+        },
+      });
+      await installAt(newPath);
+      expect(await read(lockName)).toBe(lock);
+      expect(await fs.readdir(projectRoot)).toEqual(['assets', lockName]);
+    },
+  );
+
+  it('handles a change to the case of the parent and the file together', async () => {
+    await installAt('Assets/icon.svg');
+    expect(await fs.readdir(projectRoot)).toEqual(['Assets', lockName]);
+    expect(await fs.readdir(join(projectRoot, 'Assets'))).toEqual(['icon.svg']);
+    expect(await read('Assets/icon.svg')).toBe('original');
+  });
+
+  it('restores the old name and contents when writing the lock fails', async () => {
+    const originalLock = await read(lockName);
+    await write(repositoryRoot, 'icon.svg', 'new');
+    rename.mockImplementation(async (from, to) => {
+      if (to === join(projectRoot, lockName)) throw new Error('lock failed');
+      await realFs.rename(from, to);
+    });
+    await expect(installAt(newPath)).rejects.toThrow('lock failed');
+    expect(await names()).toEqual(['Icon.svg']);
+    expect(await read(oldPath)).toBe('original');
+    expect(await read(lockName)).toBe(originalLock);
+    expect(await fs.readdir(projectRoot)).toEqual(['assets', lockName]);
+  });
+
+  it('does not replace a distinct file on case-sensitive volumes', async () => {
+    try {
+      await fs.writeFile(join(projectRoot, newPath), 'local', { flag: 'wx' });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') return;
+      throw error;
+    }
+    await expect(installAt(newPath)).rejects.toThrow(
+      'destination already exists',
+    );
+    expect(await read(oldPath)).toBe('original');
+    expect(await read(newPath)).toBe('local');
+  });
+});
+
 it('reconciles a legacy extra inside a retained component without touching its other files', async () => {
   const extraFile = 'cta/tool.js';
   const normalFile = 'cta/template.twig';
