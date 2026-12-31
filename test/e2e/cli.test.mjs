@@ -4,6 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { hash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -1056,6 +1057,73 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
         'utf8',
       ),
       'button fixture\n',
+    );
+  });
+
+  test('system install replaces untouched starter files after init and keeps project edits', () => {
+    const source = join(tempRoot, 'component-starter.git');
+    const repository = pathToFileURL(source).href;
+    const untouched = 'components/button/fixture.txt';
+    const edited = 'components/slider/fixture.txt';
+    createGitRepository(source, {
+      'package.json': json({ name: 'component-starter', private: true }),
+      'components/button/original.txt': 'starter button\n',
+      [edited]: 'starter slider\n',
+      '.cli/init.js': [
+        "const { renameSync } = require('node:fs');",
+        "renameSync('../components/button/original.txt', '../components/button/fixture.txt');",
+      ].join('\n'),
+    });
+
+    const init = runCli(projectsRoot, [
+      'init',
+      'Starter Files',
+      '--starter',
+      repository,
+      '--platform',
+      'none',
+      '--yes',
+    ]);
+    assert.equal(init.status, 0, commandFailure('init', init));
+    const root = join(projectsRoot, 'starter-files');
+    const read = (path) => readFileSync(join(root, path), 'utf8');
+    const starter = JSON.parse(read('emulsify.lock.json'));
+    assert.equal(starter.repository, repository);
+    assert.equal(starter.checkout, git(source, ['rev-parse', 'HEAD']));
+    assert.deepEqual(starter.installedOwners, []);
+    assert.equal(starter.files['components/button/original.txt'], undefined);
+    for (const path of [untouched, edited, '.cli/init.js']) {
+      assert.deepEqual(starter.files[path], {
+        sha256: hash('sha256', read(path)),
+        owners: [],
+      });
+    }
+    const list = runCli(root, ['component', 'list', '--json']);
+    assert.equal(list.status, 0, commandFailure('component list --json', list));
+    assert.deepEqual(JSON.parse(list.stdout), { available: [], installed: [] });
+
+    writeFileSync(join(root, edited), 'project slider\n');
+    const install = runCli(root, [
+      'system',
+      'install',
+      '--repository',
+      systemRepository,
+      '--checkout',
+      'main',
+      '--all',
+      '--skip-npm',
+    ]);
+    assert.equal(install.status, 0, commandFailure('system install', install));
+    assert.match(install.stdout, /1 kept/);
+    assert.equal(read(untouched), 'button fixture\n');
+    assert.equal(read(edited), 'project slider\n');
+    const installed = JSON.parse(read('emulsify.lock.json'));
+    assert.equal(installed.repository, systemRepository);
+    assert.deepEqual(installed.files[untouched].owners, ['component:button']);
+    assert.equal(installed.files[edited].sha256, starter.files[edited].sha256);
+    assert.deepEqual(
+      installed.files['.cli/init.js'],
+      starter.files['.cli/init.js'],
     );
   });
 

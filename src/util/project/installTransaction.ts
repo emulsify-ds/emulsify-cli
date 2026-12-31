@@ -11,6 +11,7 @@ import {
   resolve,
   sep,
 } from 'node:path';
+import type { SimpleGit } from 'simple-git';
 
 import CliError from '../../lib/CliError.js';
 import { EMULSIFY_PROJECT_CONFIG_FILE } from '../../lib/constants.js';
@@ -159,18 +160,26 @@ async function lstatIfPresent(path: string): Promise<Stats | undefined> {
 }
 
 /** Resolve from a trusted root without following links in its descendants. */
-async function checkParents(root: string, path: string): Promise<void> {
+async function blockingParent(
+  root: string,
+  path: string,
+): Promise<string | undefined> {
   safeResolveWithin(root, path, 'Install path');
   let parent = root;
   for (const name of relative(root, dirname(path)).split(sep).filter(Boolean)) {
     parent = join(parent, name);
     const stat = await lstatIfPresent(parent);
     if (!stat) return;
-    if (!stat.isDirectory()) {
-      throw new CliError(
-        `Install path "${path}" is blocked by "${parent}", which is not a directory or is a symbolic link.`,
-      );
-    }
+    if (!stat.isDirectory()) return parent;
+  }
+}
+
+async function checkParents(root: string, path: string): Promise<void> {
+  const parent = await blockingParent(root, path);
+  if (parent) {
+    throw new CliError(
+      `Install path "${path}" is blocked by "${parent}", which is not a directory or is a symbolic link.`,
+    );
   }
 }
 
@@ -310,6 +319,59 @@ function serializeLock(lock: InstallLock): string {
       2,
     ) + '\n'
   );
+}
+
+const starterMetadata = new Set([
+  EMULSIFY_PROJECT_CONFIG_FILE,
+  lockName,
+  'package.json',
+  'package-lock.json',
+]);
+
+/** Record the post-hook starter files without claiming any system assets. */
+export async function writeStarterLock(
+  projectRoot: string,
+  repository: string,
+  checkout: string,
+  git: SimpleGit,
+): Promise<void> {
+  const root = resolve(projectRoot);
+  const lockPath = join(root, lockName);
+  if (await lstatIfPresent(lockPath)) return;
+
+  // A hook can leave both the old name in the index and a new, untracked file.
+  const paths = await git.raw([
+    'ls-files',
+    '--cached',
+    '--others',
+    '--exclude-standard',
+    '--exclude=node_modules/',
+    '-z',
+  ]);
+  const files = new Map<string, InstallLock['files'][string]>();
+  for (const key of paths.split('\0')) {
+    if (
+      !key ||
+      key.split('/').includes('node_modules') ||
+      starterMetadata.has(basename(key)) ||
+      !isLockPath(key, root)
+    ) {
+      continue;
+    }
+
+    const path = join(root, key);
+    if (await blockingParent(root, path)) continue;
+    if (!(await lstatIfPresent(path))?.isFile()) continue;
+    files.set(key, { sha256: sha256(await fs.readFile(path)), owners: [] });
+  }
+
+  const contents = serializeLock({
+    repository,
+    checkout,
+    installedOwners: [],
+    files: Object.fromEntries(files),
+  });
+  await fs.writeFile(lockPath, contents, { flag: 'wx' });
 }
 
 async function visitFiles(

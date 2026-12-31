@@ -18,7 +18,8 @@ Execution timing:
 2. `project.emulsify.json` is written.
 3. Project dependencies are installed.
 4. `.cli/init.js` runs if present.
-5. The starter `.git` directory is removed.
+5. The CLI [records starter files](./project-initialization.md#starter-files) unless the starter supplies its own lock.
+6. The starter `.git` directory is removed.
 
 The hook working directory is the hook file directory, so relative file operations are resolved from `.cli/`.
 

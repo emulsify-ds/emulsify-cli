@@ -129,11 +129,22 @@ use the selected skin.
 
 ## Install Lock
 
-Commit `emulsify.lock.json` alongside `project.emulsify.json`. The CLI writes
-the lock at the project root after a successful file install using a stable
-key order. It records the system repository and checkout, the installed
+Commit `emulsify.lock.json` alongside `project.emulsify.json` at the project root.
+After the [starter init hook](./project-initialization.md#starter-init-hook),
+`emulsify init` records the starter repository, the cloned commit in `checkout`,
+and a SHA-256 hash for each [starter file](./project-initialization.md#starter-files).
+Both `installedOwners` and each file's `owners` start empty. If the starter
+supplies its own lock, init leaves it unchanged.
+
+When a system supplies a file at the same path, the CLI can replace the starter
+copy if it still matches its hash. It keeps and reports a copy you edited.
+Starter files the system does not supply stay in the lock with no owners.
+
+After a successful system install, the CLI writes the lock in a stable key
+order. It records the system repository and checkout, the installed
 component and asset selections, and each installed file's project-relative
 path, ownership, and SHA-256 hash after any component ID rewrites.
+
 New locks record named colorway owners as `colorway:<name>` and shared
 owners as `colorway-shared`. The CLI also reads prior `theme:<name>` and
 `theme-shared` owners and writes their canonical names on the next install.
@@ -153,10 +164,11 @@ an edited extra file stops and reports the affected paths unless you pass
 
 Later installs compare each local file with the last installed hash. This
 lets the CLI preserve edits, restore a missing file, and remove an obsolete
-file that still matches its hash. If a file has no lock entry, the CLI
-preserves it unless the incoming copy matches it or you confirm
-`--discard-changes`. Keep the lock when detaching a system so the next install
-can still protect project edits. See [system reinstallation](./systems.md#reinstall-or-update-a-system).
+file that still matches its hash. Projects initialized with older CLI versions
+have no starter hashes. As with any file that has no lock entry, the CLI keeps
+a differing copy unless you confirm `--discard-changes`. Keep the lock when
+detaching a system so the next install can still protect project edits.
+See [system reinstallation](./systems.md#reinstall-or-update-a-system).
 
 ## Structure Implementations
 

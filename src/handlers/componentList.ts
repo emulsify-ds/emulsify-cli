@@ -6,7 +6,10 @@ import { note } from '../lib/session.js';
 import normalizeRepositoryUrl from '../util/cache/normalizeRepositoryUrl.js';
 import findFileInCurrentPath from '../util/fs/findFileInCurrentPath.js';
 import { readInstallLock } from '../util/project/installTransaction.js';
-import { withEmulsifySystem } from './hofs/withEmulsifySystem.js';
+import {
+  requireEmulsifyProject,
+  withEmulsifySystem,
+} from './hofs/withEmulsifySystem.js';
 
 /**
  * Render a count with the right plural form.
@@ -112,14 +115,25 @@ export default async function componentList({
   installed: installedOnly,
   json,
 }: ListComponentHandlerOptions = {}): Promise<string> {
-  const { variantConf, emulsifyConfig } = await withEmulsifySystem(
-    'list components',
-    { refresh },
-  );
+  const project = await requireEmulsifyProject();
   const configPath = findFileInCurrentPath(EMULSIFY_PROJECT_CONFIG_FILE);
   const lock = configPath
     ? await readInstallLock(dirname(configPath))
     : undefined;
+  if (
+    !project.system &&
+    lock?.repository === project.starter.repository &&
+    lock.installedOwners.length === 0
+  ) {
+    return json
+      ? JSON.stringify({ available: [], installed: [] })
+      : 'No components are installed.';
+  }
+
+  const { variantConf, emulsifyConfig } = await withEmulsifySystem(
+    'list components',
+    { refresh, project },
+  );
   const owners = new Set(
     lock &&
       normalizeRepositoryUrl(lock.repository) ===

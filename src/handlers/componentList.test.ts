@@ -112,6 +112,34 @@ describe('componentList', () => {
     );
   });
 
+  it('shows no installed components for a new project with a starter lock', async () => {
+    getEmulsifyConfigMock.mockResolvedValue({
+      project: projectConfig.project,
+      starter: projectConfig.starter,
+    });
+    const starterLock = {
+      repository: projectConfig.starter.repository,
+      checkout: 'a'.repeat(40),
+      installedOwners: [],
+      files: { 'button.twig': { sha256: 'b'.repeat(64), owners: [] } },
+    };
+    jest
+      .mocked(readInstallLock)
+      .mockResolvedValueOnce(starterLock)
+      .mockResolvedValueOnce(starterLock)
+      .mockResolvedValueOnce(starterLock);
+
+    await expect(componentList()).resolves.toBe('No components are installed.');
+    await expect(componentList({ installed: true })).resolves.toBe(
+      'No components are installed.',
+    );
+    expect(JSON.parse(await componentList({ json: true }))).toEqual({
+      available: [],
+      installed: [],
+    });
+    expect(cloneIntoCacheMock).not.toHaveBeenCalled();
+  });
+
   it('throws when no system is configured', async () => {
     getEmulsifyConfigMock.mockResolvedValueOnce({
       ...projectConfig,
@@ -120,6 +148,20 @@ describe('componentList', () => {
 
     await expect(componentList()).rejects.toThrow(
       'You must select and install a system before you can list components. To see a list of out-of-the-box systems, run "emulsify system list". You can install a system by running "emulsify system install [name]"',
+    );
+  });
+
+  it('still asks for a system when a detached project has a different lock', async () => {
+    getEmulsifyConfigMock.mockResolvedValueOnce({
+      project: projectConfig.project,
+      starter: projectConfig.starter,
+    });
+    jest.mocked(readInstallLock).mockResolvedValueOnce({
+      ...lock,
+      installedOwners: [],
+    });
+    await expect(componentList()).rejects.toThrow(
+      'You must select and install a system before you can list components.',
     );
   });
 
