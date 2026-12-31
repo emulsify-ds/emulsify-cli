@@ -51,6 +51,7 @@ import {
   readInstallLock,
   runInstallTransaction,
 } from '../util/project/installTransaction.js';
+import { hasInterruptedSystemInstall } from '../util/project/installGuard.js';
 import planProjectConfigWrite from '../util/project/planProjectConfigWrite.js';
 import normalizeRepositoryUrl from '../util/cache/normalizeRepositoryUrl.js';
 import getJsonFromCachedFile from '../util/cache/getJsonFromCachedFile.js';
@@ -751,10 +752,13 @@ export default async function systemInstall(
     );
   }
 
+  const alreadyConfigured =
+    'This Emulsify project already has a component system configured. Run "emulsify component list" to see what is available. To choose a different system, run "emulsify system detach" first.';
   if (projectConfig.system) {
-    throw new CliError(
-      'This Emulsify project already has a component system configured. Run "emulsify component list" to see what is available. To choose a different system, run "emulsify system detach" first.',
-    );
+    const path = findFileInCurrentPath(EMULSIFY_PROJECT_CONFIG_FILE);
+    if (!path || !(await hasInterruptedSystemInstall(dirname(path)))) {
+      throw new CliError(alreadyConfigured);
+    }
   }
 
   const guidedInstall = !name && !options.repository && !options.checkout;
@@ -806,6 +810,15 @@ export default async function systemInstall(
   // Attempt to get latest tag if no branch was supplied.
   if (repo.checkout === undefined) {
     repo.checkout = await getRepositoryLatestTag(repo.repository);
+  }
+
+  if (
+    projectConfig.system &&
+    (normalizeRepositoryUrl(repo.repository) !==
+      projectConfig.system.repository ||
+      repo.checkout !== projectConfig.system.checkout)
+  ) {
+    throw new CliError(alreadyConfigured);
   }
 
   // Clone the system into the cache.
@@ -1067,6 +1080,7 @@ export default async function systemInstall(
       (owner) => !selectedOwners.has(owner),
     );
     const report = await runInstallTransaction({
+      systemInstall: true,
       projectRoot,
       repositoryRoot,
       repository,

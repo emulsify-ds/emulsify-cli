@@ -32,6 +32,7 @@ import rewriteComponentIds from './rewriteComponentIds.js';
 
 import {
   acquireInstallGuard,
+  pendingSystemLock,
   stagePrefix,
   watchInstallSignals,
 } from './installGuard.js';
@@ -99,6 +100,8 @@ type InstallOptions = {
     signal: AbortSignal,
   ) => Promise<boolean>;
   projectWrites?: ProjectWrite[];
+  /** Distinguish a system install from incremental component and design edits. */
+  systemInstall?: boolean;
   colorwayMigration?: ColorwayMigrationAsset[];
   /** Reconcile all files made optional on system installation. */
   extraAssets?: DesignAsset[];
@@ -1324,7 +1327,10 @@ export async function runInstallTransaction(
         }
         if (lockBefore?.signature !== sha256(lockSource)) {
           signal.throwIfAborted();
-          const staged = join(directory, 'new-lock');
+          const staged = join(
+            directory,
+            options.systemInstall ? pendingSystemLock : 'new-lock',
+          );
           await fs.writeFile(
             staged,
             lockSource,

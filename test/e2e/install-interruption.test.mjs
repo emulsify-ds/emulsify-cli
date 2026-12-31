@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { hash } from 'node:crypto';
-import { lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { cpSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
@@ -29,7 +29,7 @@ function snapshot(root) {
     });
 }
 
-function interrupt(root, signal) {
+function interrupt(root, signal, target = firstFile) {
   const { cli, environment, repository } = designFixtureContext();
   const result = spawnSync(
     process.execPath,
@@ -49,7 +49,7 @@ function interrupt(root, signal) {
       cwd: root,
       env: {
         ...environment,
-        EMULSIFY_E2E_FIRST_FILE: firstFile,
+        EMULSIFY_E2E_FIRST_FILE: target,
         EMULSIFY_E2E_SIGNAL: signal,
       },
       encoding: 'utf8',
@@ -103,6 +103,29 @@ for (const [signal, code] of [
           name.startsWith('.emulsify-install-'),
         ),
       );
+    },
+  );
+}
+
+for (const target of [firstFile, 'project.emulsify.json']) {
+  test(
+    `retry after SIGKILL at ${target} matches an uninterrupted install`,
+    posixOnly,
+    () => {
+      const root = writeProjectConfig(
+        target === firstFile ? 'killed' : 'killed-config',
+      );
+      const control = root + '-control';
+      cpSync(root, control, { recursive: true });
+      installSystem(control);
+      const result = interrupt(root, 'SIGKILL', target);
+      assert.equal(result.signal, 'SIGKILL', result.stdout + result.stderr);
+      assert.equal(read(root, firstFile), 'shared font\n');
+      assert.ok(readdirSync(root).includes('.emulsify-install-running'));
+
+      const output = installSystem(root);
+      assert.match(output, /earlier install stopped before it finished/i);
+      assert.deepEqual(snapshot(root), snapshot(control));
     },
   );
 }
