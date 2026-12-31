@@ -15,7 +15,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { analyzeReleaseType } from './version-develop.mjs';
+import releaseAnalysis from '../config/release-analysis.cjs';
+import releaseConfig from '../release.config.cjs';
+import { analyzeReleaseType, getCommitsInRange } from './release-history.mjs';
 
 const script = fileURLToPath(
   new URL('./verify-release-analysis.mjs', import.meta.url),
@@ -101,6 +103,11 @@ for (const [commitMessage, title, reason] of [
     /patch release.*at least a minor/,
   ],
   [
+    'feat: add a command',
+    'feat: add a command [skip release]',
+    /no release.*at least a minor/,
+  ],
+  [
     'fix: change API\n\nBREAKING CHANGE: remove an option',
     'feat: change API',
     /minor release.*at least a major/,
@@ -123,9 +130,30 @@ for (const [commitMessage, title, reason] of [
   });
 }
 
+test('publication and prediction share the same analyzer and notes options', () => {
+  const [analyzer, notes] = releaseConfig.plugins;
+  assert.equal(analyzer[0], '@semantic-release/commit-analyzer');
+  assert.equal(analyzer[1], releaseAnalysis.commitAnalyzerOptions);
+  assert.equal(notes[0], './scripts/release-notes.mjs');
+  assert.equal(notes[1], releaseAnalysis.releaseNotesOptions);
+  assert.equal(analyzer[1].parserOpts, notes[1].parserOpts);
+});
+
+test('the history preserves complete messages and commit hashes', (t) => {
+  const { cwd, git, commit } = repository(t);
+  const message = 'fix: adjust output\n\nDetails\n\nBREAKING: remove an option';
+  commit(message);
+  commit('chore: update scripts');
+  assert.deepEqual(getCommitsInRange({ cwd, from: 'base', to: 'HEAD' }), [
+    { hash: git('rev-parse', 'HEAD'), message: 'chore: update scripts' },
+    { hash: git('rev-parse', 'HEAD~1'), message },
+  ]);
+});
+
 test('without a title the full history since the tag decides, even with no release', (t) => {
   const { cwd, commit, analyze } = repository(t);
   commit('ci: update workflow');
+  commit('fix: defer publication [RELEASE SKIP]');
   const summary = join(cwd, 'summary.md');
   assert.equal(analyze([], { GITHUB_STEP_SUMMARY: summary }), nothing);
   assert.equal(readFileSync(summary, 'utf8'), nothing + '\n');

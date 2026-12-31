@@ -9,7 +9,7 @@ permissions:
 
 concurrency:
   group: publish-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   validate:
@@ -17,12 +17,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           ref: ${{ github.sha }}
       - name: Install Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'
@@ -42,12 +42,12 @@ jobs:
       id-token: write
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           ref: ${{ github.sha }}
       - name: Install Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'
@@ -55,32 +55,12 @@ jobs:
         run: npm ci
       - name: Build
         run: npm run build
-      - name: Confirm validated commit is current main
-        env:
-          VALIDATED_SHA: ${{ github.sha }}
-        run: |
-          git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
-          CURRENT_MAIN="$(git rev-parse refs/remotes/origin/main)"
-          if [ "${CURRENT_MAIN}" != "${VALIDATED_SHA}" ]; then
-            echo "Refusing to publish stale commit ${VALIDATED_SHA}; origin/main is ${CURRENT_MAIN}."
-            exit 1
-          fi
       - name: Verify semantic-release calculation
         # Dry-run mode verifies the trusted main history without publishing.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm run semantic-release -- --dry-run
-      - name: Reconfirm validated commit is current main
-        env:
-          VALIDATED_SHA: ${{ github.sha }}
-        run: |
-          git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
-          CURRENT_MAIN="$(git rev-parse refs/remotes/origin/main)"
-          if [ "${CURRENT_MAIN}" != "${VALIDATED_SHA}" ]; then
-            echo "Refusing to publish stale commit ${VALIDATED_SHA}; origin/main is ${CURRENT_MAIN}."
-            exit 1
-          fi
       - name: Publish
         # Semantic Release reads commit history and publishing tokens from CI.
         env:

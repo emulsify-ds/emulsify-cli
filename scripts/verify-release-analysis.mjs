@@ -13,9 +13,10 @@ import releaseConfig from '../release.config.cjs';
 import { generateNotes } from './release-notes.mjs';
 import {
   analyzeReleaseType,
+  getCommitHash,
   getCommitsInRange,
   getLatestReleaseTag,
-} from './version-develop.mjs';
+} from './release-history.mjs';
 
 const types = conventional.rules['type-enum'][2];
 const levels = [null, 'patch', 'minor', 'major'];
@@ -53,7 +54,7 @@ async function predictRelease({
     await checkTitle(title, changes, cwd);
     commits = [
       // Link the preview to the reviewed head until the squash commit exists.
-      { message: title, hash: changes[0]?.hash },
+      { message: title, hash: getCommitHash(cwd, head) },
       ...getCommitsInRange({ cwd, from: releaseTag, to: base }),
     ];
   }

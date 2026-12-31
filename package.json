@@ -42,7 +42,6 @@
     "test:e2e": "node --test ./test/e2e/*.test.mjs",
     "type": "tsc --noEmit",
     "twatch": "jest --no-coverage --watch --verbose",
-    "version:develop": "node ./scripts/version-develop.mjs",
     "release:analyze": "node ./scripts/verify-release-analysis.mjs",
     "verify": "npm run format:check && npm run type && npm run test && npm run pack:dry-run && npm run smoke:pack",
     "release:verify": "npm run verify && npm run release:analyze",
