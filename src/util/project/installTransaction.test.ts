@@ -1214,3 +1214,94 @@ it('warns on staging cleanup failure after an install has committed', async () =
     '.emulsify-install-running',
   );
 });
+
+it('restores the entire project after failed writes across a large install', async () => {
+  async function snapshot() {
+    const names = await realFs.readdir(projectRoot, { recursive: true });
+    return Promise.all(
+      names.sort().map(async (name) => {
+        const path = join(projectRoot, name);
+        const stat = await realFs.lstat(path);
+        return [
+          name,
+          stat.mode,
+          stat.isFile() ? await realFs.readFile(path) : null,
+        ];
+      }),
+    );
+  }
+
+  const files = Array.from(
+    { length: 36 },
+    (_, i) => `cta/group-${i % 4}/${i}.txt`,
+  );
+  const projectWrites = ['project.emulsify.json', 'package.json'].map(
+    (path) => ({
+      path,
+      expectedContents: '{}\n',
+      contents: '{"version":2}\n',
+    }),
+  );
+  for (const { path, expectedContents } of projectWrites)
+    await write(projectRoot, path, expectedContents);
+  await Promise.all(
+    files.map((file) => write(repositoryRoot, file, `old ${file}`)),
+  );
+  await write(repositoryRoot, 'cta/retired.txt', 'retired');
+  await write(repositoryRoot, 'cta/local.txt', 'system');
+  await install();
+  await fs.chmod(join(projectRoot, files[0]), 0o755);
+  await write(projectRoot, 'cta/local.txt', 'edited');
+  await fs.unlink(join(repositoryRoot, 'cta/retired.txt'));
+  await Promise.all(
+    files.flatMap((file) => [
+      write(repositoryRoot, file, `updated ${file}`),
+      write(repositoryRoot, `cta/new/nested/${file}`, `added ${file}`),
+    ]),
+  );
+
+  const before = await snapshot();
+  const count = 2 * files.length;
+  // Cross the 32-write boundary and fail each of the three metadata writes.
+  for (const nth of [
+    1,
+    17,
+    32,
+    33,
+    65,
+    count,
+    count + 1,
+    count + 2,
+    count + 3,
+  ]) {
+    const writes: string[] = [];
+    const failure = new Error(`Injected failure at write ${nth}`);
+    rename.mockImplementation(async (from, to) => {
+      if (!String(to).startsWith(join(projectRoot, '.emulsify-install-'))) {
+        writes.push(String(to));
+        if (writes.length === nth) throw failure;
+      }
+      await realFs.rename(from, to);
+    });
+    await expect(install({ projectWrites })).rejects.toBe(failure);
+    if (nth > count) {
+      expect(writes.slice(count, nth)).toEqual(
+        ['package.json', 'project.emulsify.json', lockName]
+          .slice(0, nth - count)
+          .map((path) => join(projectRoot, path)),
+      );
+    }
+    expect(await snapshot()).toEqual(before);
+  }
+
+  rename.mockImplementation(realFs.rename);
+  await install({ projectWrites });
+  expect(await read(files[0])).toBe(`updated ${files[0]}`);
+  expect(await read(`cta/new/nested/${files[0]}`)).toBe(`added ${files[0]}`);
+  expect(await read('cta/local.txt')).toBe('edited');
+  await expect(read('cta/retired.txt')).rejects.toMatchObject({
+    code: 'ENOENT',
+  });
+  for (const { path, contents } of projectWrites)
+    expect(await read(path)).toBe(contents);
+}, 30_000);
