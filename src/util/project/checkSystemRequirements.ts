@@ -25,6 +25,17 @@ export default async function checkSystemRequirements(
   const packages: string[] = [];
 
   for (const [pkg, range] of Object.entries(requires)) {
+    if (pkg === 'node') {
+      const node = process.versions.node;
+      if (!satisfies(node, range)) {
+        failures.push(
+          `The ${JSON.stringify(name)} system requires Node.js ${range}. You're running Node.js ${node}.`,
+          `Switch to Node.js ${range} and try again.`,
+        );
+      }
+      continue;
+    }
+
     // Reading metadata directly also works for Git installs and packages that
     // don't export package.json.
     const path = safeResolveWithin(
@@ -76,13 +87,11 @@ export default async function checkSystemRequirements(
     }
   }
 
-  if (failures.length) {
-    throw new CliError(
-      [
-        ...failures,
-        `Run npm install ${packages.join(' ')} and try again.`,
-        'To install an earlier system version, use --repository <url> with --checkout <tag>.',
-      ].join('\n'),
+  if (packages.length) {
+    failures.push(
+      `Run npm install ${packages.join(' ')} and try again.`,
+      'To install an earlier system version, use --repository <url> with --checkout <tag>.',
     );
   }
+  if (failures.length) throw new CliError(failures.join('\n'));
 }

@@ -21,6 +21,48 @@ it('does not read package files when the system declares no requirements', async
   expect(read).not.toHaveBeenCalled();
 });
 
+it('checks the running Node.js version without looking for an npm package', async () => {
+  const node = process.versions.node;
+  await checkSystemRequirements(project, {
+    ...system,
+    requires: { node: `>=${node}` },
+  });
+  await expect(
+    checkSystemRequirements(project, {
+      ...system,
+      requires: { node: `>${node}` },
+    }),
+  ).rejects.toMatchObject({
+    exitCode: 1,
+    message: [
+      `The "example" system requires Node.js >${node}. You're running Node.js ${node}.`,
+      `Switch to Node.js >${node} and try again.`,
+    ].join('\n'),
+  });
+  expect(read).not.toHaveBeenCalled();
+  expect(log).not.toHaveBeenCalled();
+});
+
+it('reports both fixes and only includes packages in the npm command', async () => {
+  read.mockResolvedValueOnce({ version: '4.9.1' });
+  await expect(
+    checkSystemRequirements(project, {
+      ...system,
+      requires: { node: '<20', ...system.requires },
+    }),
+  ).rejects.toMatchObject({
+    exitCode: 1,
+    message: [
+      `The "example" system requires Node.js <20. You're running Node.js ${process.versions.node}.`,
+      'Switch to Node.js <20 and try again.',
+      'The "example" system requires @emulsify/core >=5.0.0. This project has @emulsify/core 4.9.1 installed.',
+      'Run npm install "@emulsify/core@>=5.0.0" and try again.',
+      'To install an earlier system version, use --repository <url> with --checkout <tag>.',
+    ].join('\n'),
+  });
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
 it.each(['5.0.0', '5.0.0-rc.1', '5.0.0-dev+git.abcdef', '5.1.2'])(
   'uses installed version %s without consulting the dependency declaration',
   async (version) => {
