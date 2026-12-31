@@ -55,7 +55,7 @@ when the reason for the hold no longer applies.
 | `src/scripts`       | TypeScript maintenance scripts, including schema type generation.                                            |
 | `src/types`         | Type modules. Generated schema types are prefixed with `_`.                                                  |
 | `src/util`          | Platform detection, cache utilities, filesystem helpers, component generation, and project config utilities. |
-| `scripts`           | Package verification and release-calculation scripts, plus their regression tests.                           |
+| `scripts`           | Benchmark, package verification and release-calculation scripts and tests.                                   |
 | `test/e2e`          | End-to-end tests that run the built CLI against temporary local Git repositories.                            |
 
 ## Scripts
@@ -64,6 +64,7 @@ when the reason for the hold no longer applies.
 | ---------------------------- | -------------------------------------------------------------------------------------------------- |
 | `npm run clean`              | Remove all generated files from `dist`.                                                            |
 | `npm run build`              | Clean `dist`, generate schema types, compile the runtime package, and mark the CLI bin executable. |
+| `npm run bench -- <version>` | Compare the built CLI with a published version on this machine.                                    |
 | `npm run build-schema-types` | Generate TypeScript definitions from JSON Schema files.                                            |
 | `npm run build-ts`           | Compile TypeScript with `tsconfig.dist.json`.                                                      |
 | `npm run pack:dry-run`       | Inspect npm's structured package manifest and assert the expected runtime-only contents.           |
@@ -182,6 +183,38 @@ sandbox="$(mktemp -d)"
 cd "$sandbox"
 HOME="$sandbox" node "$cli" system create demo --yes --no-git
 ```
+
+## Benchmark the CLI
+
+Build the current checkout and choose an exact published version to compare.
+
+```bash
+npm run build
+npm run bench -- 2.5.0
+```
+
+The benchmark installs the published CLI in a temporary directory. It gives
+each version its own home directory and two projects, one for Compound
+`2.2.0` and one for Emulsify UI Kit `release-2.x`. It clones each system
+once and uses that local Git repository as the remote for both versions.
+This keeps network latency out of the timings and gives both versions the
+same commit, even if the branch advances.
+
+Each command gets one warm-up per version. The benchmark then alternates
+between versions for 12 runs each, starting a fresh Node.js process every
+time. The table shows median milliseconds. A negative difference means
+the local build was faster.
+
+- `--version` and `--help` measure startup and root help.
+- `system install --all --yes --skip-npm` starts with an empty project
+  for every run. The benchmark resets the files outside the timer and
+  reuses the same project path to keep the system cache warm.
+- `component list` and `component install <name> --force --skip-npm` run
+  in each installed project. The components are `buttons` for Compound
+  and `accordion` for UI Kit.
+
+Use a quiet machine for comparisons. Shared runners vary too much for a
+timing threshold, so `npm run verify` and CI leave the benchmark out.
 
 ## Unit Tests
 
