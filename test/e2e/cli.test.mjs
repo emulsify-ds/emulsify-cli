@@ -383,12 +383,13 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
     }
   });
 
-  test('prints the complete root help before exiting', () => {
-    const result = runCli(tempRoot, ['--help']);
-
-    assert.equal(result.status, 0, commandFailure('--help', result));
-    assert.equal(result.stderr, '');
-    assert.equal(result.stdout, expectedRootHelp);
+  test('prints the complete root help for every root help spelling', () => {
+    for (const args of [[], ['--help'], ['-h'], ['help']]) {
+      const result = runCli(tempRoot, args);
+      assert.equal(result.status, 0, commandFailure(args.join(' '), result));
+      assert.equal(result.stderr, '');
+      assert.equal(result.stdout, expectedRootHelp);
+    }
   });
 
   test('does not emit ANSI escapes when root help is piped', () => {
@@ -513,13 +514,13 @@ describe('built Emulsify CLI', { concurrency: false }, () => {
     );
   });
 
-  test('prints the package version', () => {
-    const result = runCli(tempRoot, ['--version']);
-
-    assert.equal(result.status, 0, commandFailure('--version', result));
-    assert.equal(result.stderr, '');
-    // The version is a value scripts read, so it prints as one plain line.
-    assert.equal(result.stdout.trim(), packageInfo.version);
+  test('prints the package version as one plain line', () => {
+    for (const flag of ['--version', '-V']) {
+      const result = runCli(tempRoot, [flag]);
+      assert.equal(result.status, 0, commandFailure(flag, result));
+      assert.equal(result.stderr, '');
+      assert.equal(result.stdout, `${packageInfo.version}\n`);
+    }
   });
 
   test('fails fast when component create has no name outside a TTY', () => {

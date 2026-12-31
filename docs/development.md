@@ -47,7 +47,8 @@ when the reason for the hold no longer applies.
 
 | Path                | Purpose                                                                                                      |
 | ------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `src/index.ts`      | Commander command composition and top-level error handling.                                                  |
+| `src/index.ts`      | CLI startup, version output, and root help.                                                                  |
+| `src/program.ts`    | Commander command composition and top-level error handling.                                                  |
 | `src/handlers`      | Handlers for `init`, `audit`, `system`, `component`, `skin`, `colorway`, `extra`, and `cache` commands.      |
 | `src/handlers/hofs` | `withSession` frames command output. `withEmulsifySystem` loads the configured system and variant.           |
 | `src/lib`           | Session rendering, logging, terminal colors, root help, constants, and CLI errors.                           |
@@ -89,7 +90,8 @@ when the reason for the hold no longer applies.
 
 ## Add or Change a Command
 
-`src/index.ts` declares each command and wraps human-readable output in
+`src/program.ts` declares each command. Use `lazySession` to import the
+handler when its action runs and wrap human-readable output in
 `withSession`. Two commands bypass the session frame. `audit` passes Core's
 output through, and `component list --json` writes plain JSON to stdout. A
 handler lives in `src/handlers` and may return a string, which becomes the
@@ -98,7 +100,7 @@ closing line of the session. A handler that needs an installed system calls
 
 Use this checklist when adding a command or changing its options.
 
-1. `src/index.ts` for the declaration.
+1. `src/program.ts` for the declaration.
 2. `src/handlers` for the behavior, with a `*.test.ts` file beside it.
 3. `src/types/handlers.d.ts` for the option types.
 4. `src/lib/rootHelp.ts` for the hand-written `emulsify --help` screen, and
@@ -119,7 +121,7 @@ Handlers and utilities follow the same conventions.
   plain lines when stdout is piped. `systemInstall.ts` calls `console.error`
   on purpose to print schema errors in a readable form.
 - **Expected failures.** Throw `CliError` with a message that tells the user
-  what to do next. `src/index.ts` prints it and sets the exit code. Let it
+  what to do next. `src/program.ts` prints it and sets the exit code. Let it
   handle the exit instead of calling `process.exit` in the handler.
 - **Prompts.** Call Clack prompts through `runPrompt` from
   `src/util/prompt/index.ts`. It turns Ctrl-C into exit code 130 and requires
