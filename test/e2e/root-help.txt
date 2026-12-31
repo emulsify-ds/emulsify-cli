@@ -1,4 +1,4 @@
-Emulsify CLI 2.5.1
+Emulsify CLI {{version}}
 
 Build and use component systems in Drupal, WordPress, or standalone front ends.
 

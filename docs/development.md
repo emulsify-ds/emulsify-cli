@@ -61,10 +61,9 @@ emulsify --help
 | `npm run type`               | Run TypeScript checking without emitting files.                                                    |
 | `npm run verify`             | Check formatting and types, run the full test suite including its build, and verify the package.   |
 | `npm run twatch`             | Run Jest without coverage in watch mode.                                                           |
-| `npm run version:develop`    | Update package metadata from the complete unreleased conventional-commit history.                  |
-| `npm run release:analyze`    | Verify the predicted release without invoking publishing plugins.                                  |
+| `npm run release:analyze`    | Preview the release from Git history or a proposed squash title without publishing.                |
 | `npm run release:verify`     | Run local verification and analyze the predicted release before publication.                       |
-| `npm run semantic-release`   | Publish through semantic-release; use `-- --dry-run` unless publication is explicitly intended.    |
+| `npm run semantic-release`   | Publish to npm and GitHub in the trusted `main` workflow.                                          |
 | `npm run prepare`            | Install this repository's Husky Git hooks after installing dependencies.                           |
 
 ## Add or Change a Command
@@ -216,3 +215,14 @@ it with its declared runtime dependencies. The smoke test exercises
 `emulsify --help`, `emulsify --version`, and
 `emulsify system create packed-system --yes --dry-run` using the installed CLI.
 It removes temporary tarballs and install projects on success or failure.
+
+For a pull request into `main`, preview the release with the proposed
+[pull request title](./release.md#pull-request-titles). Use a checkout with
+the full history and tags.
+
+```bash
+npm run release:analyze -- --base origin/main --head HEAD --title "feat: add a command" --notes
+```
+
+Omit `--title` to analyze the commits since the last stable release. The
+preview leaves the package version unchanged.

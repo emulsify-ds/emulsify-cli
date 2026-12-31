@@ -91,7 +91,7 @@ emulsify audit --root /path/to/project --json --fail-on warn
 Core must be installed in the selected project. `emulsify-audit` remains the
 canonical Core-owned machine interface; Core owns its audit checks, findings,
 JSON schema, documentation, output, and exit behavior. See the
-[Emulsify Core audit documentation](https://github.com/emulsify-ds/emulsify-core/blob/develop/docs/audit.md)
+[Emulsify Core audit documentation](https://github.com/emulsify-ds/emulsify-core/blob/main/docs/audit.md)
 for the current contract and options.
 
 ## `cache clear`

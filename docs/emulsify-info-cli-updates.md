@@ -52,7 +52,7 @@ streams, and exit status to Core's `emulsify-audit` executable.
 `emulsify-audit` remains the canonical Core-owned machine interface, including
 its checks, findings, JSON schema, documentation, output, and exit behavior.
 See the
-[Emulsify Core audit documentation](https://github.com/emulsify-ds/emulsify-core/blob/develop/docs/audit.md).
+[Emulsify Core audit documentation](https://github.com/emulsify-ds/emulsify-core/blob/main/docs/audit.md).
 
 ## Initialize A Project
 
