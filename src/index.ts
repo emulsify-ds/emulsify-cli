@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { program } from 'commander';
+import type { ListComponentHandlerOptions } from '@emulsify-cli/handlers';
 import withSession from './handlers/hofs/withSession.js';
 import init from './handlers/init.js';
 import systemList from './handlers/systemList.js';
@@ -214,15 +215,25 @@ const component = program
   .description('List, install, create, or customize components');
 component
   .command('list')
-  .description(
-    'List components available from the installed system and variant',
+  .description('List available components and mark installed ones')
+  .option('--installed', 'Show only installed components in the text list.')
+  .option(
+    '--json',
+    'Print both available and installed component names as JSON.',
   )
   .option(
     '--refresh',
     'Check the configured system remote before reusing its local cache entry.',
   )
   .alias('ls')
-  .action(withSession('emulsify component list', componentList));
+  .action(async (options: ListComponentHandlerOptions) => {
+    // Keep the terminal session frame out of machine-readable output.
+    if (options.json) {
+      process.stdout.write(`${await componentList(options)}\n`);
+      return;
+    }
+    await withSession('emulsify component list', componentList)(options);
+  });
 component
   .command('install [name]')
   .description('Install one component from the installed system and variant')

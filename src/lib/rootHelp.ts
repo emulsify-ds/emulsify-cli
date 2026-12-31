@@ -75,7 +75,17 @@ const sections: HelpSection[] = [
       {
         kind: 'command',
         label: 'component list',
-        description: 'Show what the installed system offers',
+        description: 'List components and mark installed ones',
+      },
+      {
+        kind: 'option',
+        label: '--installed',
+        description: 'List only installed components',
+      },
+      {
+        kind: 'option',
+        label: '--json',
+        description: 'Print available and installed names as JSON',
       },
       {
         kind: 'command',

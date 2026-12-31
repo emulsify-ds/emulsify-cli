@@ -15,6 +15,7 @@ import {
 } from '../lib/constants.js';
 import getPlatformInfo from '../util/platform/getPlatformInfo.js';
 import getAvailableStarters from '../util/getAvailableStarters.js';
+import cloneRepository from '../util/cloneRepository.js';
 import loadJsonFile from '../util/fs/loadJsonFile.js';
 import writeToJsonFile from '../util/fs/writeToJsonFile.js';
 import strToMachineName from '../util/strToMachineName.js';
@@ -252,17 +253,7 @@ export default async function init(
   try {
     progress.start(`Cloning ${repository}`);
 
-    // Clone the Emulsify starter into the target directory, and checkout
-    // the correct tag/branch/commit.
-    await git.clone(
-      repository,
-      target,
-      checkout
-        ? {
-            '--branch': checkout,
-          }
-        : {},
-    );
+    await cloneRepository(git, repository, target, checkout);
 
     // Preserve starter-provided settings while replacing the values that
     // describe this concrete generated project.

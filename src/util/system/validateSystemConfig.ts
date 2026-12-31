@@ -7,10 +7,11 @@ import type {
 import { Ajv, type ErrorObject } from 'ajv';
 import addFormats from 'ajv-formats';
 import { posix } from 'node:path';
-import { lt, valid } from 'semver';
+import { lt, valid, validRange } from 'semver';
 import CliError from '../../lib/CliError.js';
 import log from '../../lib/log.js';
 import describeStructureRootErrors from '../describeStructureRootErrors.js';
+import { isNpmPackageName } from '../project/componentNpmDependencies.js';
 import { getSkinChain } from './variantDesign.js';
 
 const upgradeCommand = 'npm i -g @emulsify/cli@latest';
@@ -39,6 +40,11 @@ async function createValidator() {
   // @ts-ignore The ajv-formats typing is bad :(
   addFormats(ajv, ['uri']);
   ajv.addFormat('semver', (value: string) => valid(value) !== null);
+  ajv.addFormat('npm-package-name', isNpmPackageName);
+  ajv.addFormat(
+    'semver-range',
+    (value: string) => value.trim().length > 0 && validRange(value) !== null,
+  );
   ajv.addSchema(variantSchema, 'variant.json');
   return {
     validate: ajv.compile<EmulsifySystem>(systemSchema),

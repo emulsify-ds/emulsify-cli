@@ -38,7 +38,7 @@ npm install -g @emulsify/cli
 | `emulsify extra list`                       | `emulsify extras list`        | Lists installed and available extras by group.                    |
 | `emulsify extra add <name...>`              | `emulsify extras add`         | Installs extras and any missing components they need.             |
 | `emulsify extra remove [name...]`           | `emulsify extras remove`      | Removes unmodified extras and keeps their components.             |
-| `emulsify component list`                   | `emulsify component ls`       | Lists components available from the installed system and variant. |
+| `emulsify component list`                   | `emulsify component ls`       | Lists available components and marks installed ones.              |
 | `emulsify component install [name]`         | `emulsify component i [name]` | Installs one component from the installed system and variant.     |
 | `emulsify component create [name]`          | `emulsify component c [name]` | Creates a local component in the current Emulsify project.        |
 | `emulsify component eject-templates [type]` |                               | Writes editable built-in templates into the current project.      |
@@ -118,11 +118,15 @@ emulsify system install --repository https://github.com/example/example-system.g
 
 ## Components
 
-`emulsify component list` lists components available from the installed system and variant. `emulsify component ls` is the same command.
+`emulsify component list` groups available components by structure and marks
+installed ones. Use `--installed` to show only installed components or
+`--json` for both lists of names. `emulsify component ls` is an alias.
 
 ```bash
 emulsify component list
 emulsify component ls
+emulsify component list --installed
+emulsify component list --json
 ```
 
 `emulsify component install [name]` installs one component from the installed system and variant. `emulsify component i [name]` is the same command.

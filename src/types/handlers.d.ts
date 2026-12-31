@@ -56,6 +56,10 @@ declare module '@emulsify-cli/handlers' {
   };
 
   export type ListComponentHandlerOptions = {
+    /** Limit the human-readable list to components recorded in the install lock. */
+    installed?: boolean;
+    /** Print the available and installed component names as JSON. */
+    json?: boolean;
     /** Check the configured system's remote ref before reusing its local cache entry. */
     refresh?: boolean;
   };

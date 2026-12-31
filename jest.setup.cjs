@@ -4,6 +4,7 @@ delete process.env.CI;
 jest.mock('simple-git', () => {
   const mockGit = {
     clone: jest.fn(),
+    cwd: jest.fn().mockReturnThis(),
     branch: jest.fn(),
     getRemotes: jest.fn(),
     listRemote: jest.fn(),

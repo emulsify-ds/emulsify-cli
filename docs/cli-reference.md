@@ -26,7 +26,7 @@ The examples below reflect the command definitions in `src/index.ts` and the gen
 | `emulsify skin list\|use\|add\|remove`     |                               | Manage skins for the installed system.                          |
 | `emulsify colorway list\|add\|remove`      | `emulsify theme`              | Manage colorways for the installed system.                      |
 | `emulsify extra list\|add\|remove`          | `emulsify extras`             | Manage optional extras by name or group.                         |
-| `emulsify component list`                   | `emulsify component ls`       | List components available from the installed system and variant. |
+| `emulsify component list`                   | `emulsify component ls`       | List available components and mark installed ones.               |
 | `emulsify component install [name]`         | `emulsify component i [name]` | Install a component from the installed system and variant.       |
 | `emulsify component create [name]`          | `emulsify component c [name]` | Generate a new local component in the current project.           |
 | `emulsify component eject-templates [type]` |                               | Write editable built-in component templates into the project.    |
@@ -540,14 +540,26 @@ needs them.
 ```bash
 emulsify component list
 emulsify component ls
+emulsify component list --installed
+emulsify component list --json
 emulsify component list --refresh
 ```
 
-Lists components available from the installed system and selected variant,
-grouped by structure. Notes show required components, component dependencies,
-and npm package names.
+The text list groups components by structure and marks those recorded in
+[`emulsify.lock.json`](./configuration.md#install-lock) as `installed`. Notes
+also show required components, component dependencies and npm package names.
+Pass `--installed` to show only installed components.
 
-Pass `--refresh` to check the system's remote ref before listing. Without it, the command validates and reuses the local cache without touching the network.
+Use `--json` for scripts. It prints both arrays in manifest order, even with
+`--installed`. The `available` array includes every component the selected
+variant offers. The `installed` array is the subset recorded for this system.
+
+```json
+{"available":["button","card","slider"],"installed":["button"]}
+```
+
+Pass `--refresh` to check the system's remote ref before listing. Otherwise,
+the CLI reuses a valid local cache without contacting the remote.
 
 ## `component install`
 

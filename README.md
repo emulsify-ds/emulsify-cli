@@ -26,6 +26,13 @@ emulsify --help
 
 ## What's New in 2.6
 
+- `system install` checks the system's [package requirements](./docs/systems.md#package-requirements)
+  before changing the project. If a version is incompatible, the CLI prints
+  the npm command to fix it and explains how to choose an earlier system.
+- `init` and `system install` download only the requested branch or tag at
+  depth one. Commit IDs still get a [full clone](./docs/systems.md#checkout-and-cache).
+- `component list` marks installed components. Use `--installed` to see just
+  those components or `--json` for [both lists](./docs/systems.md#list-installed-components).
 - Choose a skin and colorways during `system install` with `--skin` and
   `--colorways`. Use `emulsify skin` to switch or manage installed skins and
   `emulsify colorway` to list, add, or remove colorways. [System install options](./docs/systems.md#choose-skins-and-colorways)
@@ -47,6 +54,7 @@ emulsify init "My Theme" ./web/themes/custom --platform drupal
 cd ./web/themes/custom/my_theme
 emulsify system install
 emulsify component list
+emulsify component list --installed
 emulsify component install card
 emulsify component create promo-card --directory molecules --type twig
 ```
@@ -83,7 +91,9 @@ Unless overridden, its required URL metadata uses obvious, schema-valid
 publishing.
 
 Set `minimumCliVersion` in `system.emulsify.json` to declare the earliest CLI
-version your system supports. See the adoption rule for `npmDependencies` in the
+version your system supports. Use a top-level `requires` map for packages a
+project needs before installation, such as `"requires": { "@emulsify/core": ">=5.0.0" }`.
+See the adoption rule for `npmDependencies` in the
 [system configuration guide](./docs/systems.md#system-repository-shape).
 
 Add `--dry-run` to preview the normalized target, every generated file, and
@@ -195,7 +205,7 @@ Detailed documentation lives in [docs](./docs/README.md).
 | `emulsify extra list`                       | `emulsify extras list`        | Lists installed and available extras by group.                    |
 | `emulsify extra add <name...>`              | `emulsify extras add`         | Installs extras and any missing components they need.             |
 | `emulsify extra remove [name...]`           | `emulsify extras remove`      | Removes unmodified extras and keeps their components.             |
-| `emulsify component list`                   | `emulsify component ls`       | Lists components available from the installed system and variant. |
+| `emulsify component list`                   | `emulsify component ls`       | Lists available components and marks installed ones.              |
 | `emulsify component install [name]`         | `emulsify component i [name]` | Installs one component from the installed system and variant.     |
 | `emulsify component create [name]`          | `emulsify component c [name]` | Creates a local component in the current Emulsify project.        |
 | `emulsify component eject-templates [type]` |                               | Writes editable built-in templates into the current project.      |

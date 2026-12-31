@@ -30,6 +30,7 @@ import getGitRepoNameFromUrl from '../util/getGitRepoNameFromUrl.js';
 import cloneIntoCache from '../util/cache/cloneIntoCache.js';
 import getCachedItemCheckout from '../util/cache/getCachedItemCheckout.js';
 import getRepositoryLatestTag from '../util/getRepositoryLatestTag.js';
+import checkSystemRequirements from '../util/project/checkSystemRequirements.js';
 import {
   applyComponentNpmInstall,
   confirmComponentNpmInstall,
@@ -875,6 +876,15 @@ export default async function systemInstall(
     );
   }
 
+  const projectConfigPath = findFileInCurrentPath(EMULSIFY_PROJECT_CONFIG_FILE);
+  if (!projectConfigPath) {
+    throw new CliError(
+      'Unable to find the Emulsify project configuration for the installation.',
+    );
+  }
+  const projectRoot = dirname(projectConfigPath);
+  await checkSystemRequirements(projectRoot, systemConf);
+
   // @TODO: clone variants into their own cache bucket if a reference is provided.
   let variantConf: EmulsifyVariant;
   if (guidedInstall && !options.variant) {
@@ -912,13 +922,6 @@ export default async function systemInstall(
     );
   }
 
-  const projectConfigPath = findFileInCurrentPath(EMULSIFY_PROJECT_CONFIG_FILE);
-  if (!projectConfigPath) {
-    throw new CliError(
-      'Unable to find the Emulsify project configuration for the installation.',
-    );
-  }
-  const projectRoot = dirname(projectConfigPath);
   const repository = normalizeRepositoryUrl(repo.repository);
   const lock = await readInstallLock(projectRoot);
   const previous =
