@@ -34,7 +34,6 @@ jest.mock('@clack/prompts', () => {
 });
 
 import { existsSync, promises as fs, writeSync } from 'fs';
-import { pathExists, remove } from 'fs-extra';
 import { join, resolve } from 'path';
 import { CANCEL_SYMBOL, confirm, select } from '@clack/prompts';
 import type { EmulsifySystem } from '@emulsify-cli/config';
@@ -60,6 +59,7 @@ import {
   runInstallTransaction,
 } from '../util/project/installTransaction.js';
 import findFileInCurrentPath from '../util/fs/findFileInCurrentPath.js';
+import pathExists from '../util/fs/pathExists.js';
 import installDependencies from '../util/project/installDependencies.js';
 import componentInstall from './componentInstall.js';
 
@@ -1019,7 +1019,6 @@ describe('componentInstall', () => {
       );
       expect(disposeAbortMock).toHaveBeenCalledTimes(1);
       expect(fs.rm).not.toHaveBeenCalled();
-      expect(remove).not.toHaveBeenCalled();
       expectManifestDependencies({ swiper: '^11.2.0' });
     });
 

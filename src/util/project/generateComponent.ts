@@ -7,12 +7,12 @@ import type { CreateComponentHandlerOptions } from '@emulsify-cli/handlers';
 import { confirm, select, text } from '@clack/prompts';
 import { promises as fs } from 'fs';
 import { dirname, join } from 'path';
-import { pathExists } from 'fs-extra';
 
 import CliError from '../../lib/CliError.js';
 import log from '../../lib/log.js';
 import { markSessionMayHaveChanges, note } from '../../lib/session.js';
 import findFileInCurrentPath from '../fs/findFileInCurrentPath.js';
+import pathExists from '../fs/pathExists.js';
 import safeResolveWithin from '../fs/safeResolveWithin.js';
 import { EMULSIFY_PROJECT_CONFIG_FILE } from '../../lib/constants.js';
 import deriveComponentNames from '../deriveComponentNames.js';

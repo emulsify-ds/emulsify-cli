@@ -4,7 +4,6 @@ import { multiselect } from '@clack/prompts';
 import { randomUUID } from 'crypto';
 import { constants as fsConstants, promises as fs } from 'fs';
 import { basename, dirname, join } from 'path';
-import { pathExists } from 'fs-extra';
 
 import CliError from '../lib/CliError.js';
 import {
@@ -14,6 +13,7 @@ import {
 import log from '../lib/log.js';
 import { markSessionMayHaveChanges, note } from '../lib/session.js';
 import findFileInCurrentPath from '../util/fs/findFileInCurrentPath.js';
+import pathExists from '../util/fs/pathExists.js';
 import safeResolveWithin from '../util/fs/safeResolveWithin.js';
 import {
   COMPONENT_TYPES,

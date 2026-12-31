@@ -46,15 +46,12 @@ jest.mock('fs', () => ({
     open: jest.fn(),
     rename: jest.fn(),
     stat: jest.fn(),
+    cp: jest.fn(),
     copyFile: jest.fn(),
   },
 }));
 
-jest.mock('fs-extra', () => ({
-  copy: jest.fn(),
-  remove: jest.fn(),
-  pathExists: jest.fn(),
-}));
+jest.mock('./src/util/fs/pathExists.js', () => jest.fn());
 
 jest.mock('child_process');
 

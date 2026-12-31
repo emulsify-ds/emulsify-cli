@@ -78,7 +78,7 @@ Read-only CI runs for every pull request and every push to `main`.
 - **Unit** runs on Linux, macOS and Windows with Node.js 24, and on Linux
   with Node.js 26. Each job installs from the lockfile, builds, typechecks
   and runs unit, release and end-to-end tests.
-- **Package** checks formatting, builds, and runs
+- **Package** uses Node.js 26 from `.nvmrc`. It checks formatting, builds, and runs
   `git diff --exit-code -- src/types` to catch stale generated types. It
   checks the package contents and installs a real tarball in a temporary
   project. The smoke test exercises help, version reporting and system
@@ -90,6 +90,8 @@ Read-only CI runs for every pull request and every push to `main`.
 ## Validated Main Publication
 
 A push to `main` starts the **Publish** workflow in `publish.yml`.
+Both jobs use Node.js 26 from `.nvmrc` because the release tools require
+Node.js 26.13 or newer.
 
 1. **Validate Main Commit** checks out the pushed SHA and runs
    `npm run release:verify`. This checks formatting and types, runs all tests

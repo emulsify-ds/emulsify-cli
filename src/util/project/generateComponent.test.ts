@@ -24,7 +24,6 @@ import { CANCEL_SYMBOL, confirm, select, text } from '@clack/prompts';
 import { promises as fs } from 'fs';
 import { tmpdir } from 'os';
 import { join, normalize, resolve, sep } from 'path';
-import { pathExists } from 'fs-extra';
 import CliError from '../../lib/CliError.js';
 import log from '../../lib/log.js';
 import { markSessionMayHaveChanges, note } from '../../lib/session.js';
@@ -38,6 +37,7 @@ import type {
   EmulsifyVariant,
 } from '@emulsify-cli/config';
 import findFileInCurrentPath from '../fs/findFileInCurrentPath.js';
+import pathExists from '../fs/pathExists.js';
 import loadJsonFile from '../fs/loadJsonFile.js';
 import { PromptCancelledError } from '../prompt/index.js';
 

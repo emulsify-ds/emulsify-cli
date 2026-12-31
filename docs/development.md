@@ -4,12 +4,16 @@ Emulsify CLI is a TypeScript project that builds to the `dist` directory and pub
 
 ## Setup
 
-Emulsify CLI requires Node.js 24 or newer. `nvm use` reads `.nvmrc`.
-`npm run build` and `npm run test:unit` stop with an upgrade message on older
-Node.js versions. If a command fails with `RegExp.escape is not a function`,
+Emulsify CLI supports Node.js 24 and newer. For development, use Node.js 26.13
+or later in the 26.x line. The release tools require at least 26.13.
+`nvm install` and `nvm use` read the major version from `.nvmrc`.
+
+`npm run build` and `npm run test:unit` stop with an upgrade message on Node.js
+versions below 24. If a command fails with `RegExp.escape is not a function`,
 check the active Node.js version and switch to a supported one before retrying.
 
 ```bash
+nvm install
 nvm use
 npm ci
 npm run build
@@ -21,6 +25,23 @@ Use `npm link` to put the local CLI on your `PATH`, then check its help.
 npm link
 emulsify --help
 ```
+
+## Dependency Updates
+
+Dependabot groups minor and patch updates to development tools into one
+weekly pull request. Two packages are excluded from automatic updates.
+
+| Package    | Version to keep  | Reason                                                                                                                                       |
+| ---------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Jest       | `30.4.2` exactly | With Jest 30.5.2, the full `npm audit` count rose from 44 to 53 in the initial trial and to 52 in a clean install with the updated lockfile. |
+| TypeScript | 6.x              | `ts-jest` 29 requires TypeScript `>=4.3 <7`. Wait for support for TypeScript 7.                                                              |
+
+When revisiting either hold, run `npm outdated`, `npm audit --omit=dev` and
+`npm audit` on Node.js 26. On Node.js 24, npm warns about the release tools'
+engine requirements and can list older, compatible versions as the latest.
+Run `npm ci` and `npm run verify` on both Node.js 26 and 24.
+Update the corresponding ignore rule in [Dependabot](../.github/dependabot.yml)
+when the reason for the hold no longer applies.
 
 ## Source Layout
 
@@ -164,9 +185,9 @@ HOME="$sandbox" node "$cli" system create demo --yes --no-git
 ## Unit Tests
 
 Unit tests sit beside the code they cover as `*.test.ts` and run with Jest.
-`jest.setup.cjs` replaces `simple-git`, `fs`, `fs-extra`, `child_process`, and
-`@clack/prompts` with mocks in every suite. Check which API the code uses when
-a test interacts with the filesystem.
+`jest.setup.cjs` mocks `simple-git`, `fs`, `child_process`, `@clack/prompts`
+and the local `src/util/fs/pathExists.ts` helper in every suite. Check which
+API the code uses when a test interacts with the filesystem.
 
 - `node:fs/promises` uses the real filesystem during unit tests unless the
   suite mocks it, as `skin.test.ts` does.
