@@ -10,7 +10,15 @@ import {
 jest.unmock('fs');
 jest.mock('node:fs/promises', () => {
   const actual = jest.requireActual<typeof fs>('node:fs/promises');
-  return { ...actual, rename: jest.fn(actual.rename), rm: jest.fn(actual.rm) };
+  return {
+    ...actual,
+    readdir: jest.fn(actual.readdir),
+    copyFile: jest.fn(actual.copyFile),
+    writeFile: jest.fn(actual.writeFile),
+    readFile: jest.fn(actual.readFile),
+    rename: jest.fn(actual.rename),
+    rm: jest.fn(actual.rm),
+  };
 });
 
 const realFs = jest.requireActual<typeof fs>('node:fs/promises');
@@ -57,6 +65,9 @@ function install(
 const read = (path: string) => fs.readFile(join(projectRoot, path), 'utf8');
 
 beforeEach(async () => {
+  jest.mocked(fs.copyFile).mockClear().mockImplementation(realFs.copyFile);
+  jest.mocked(fs.writeFile).mockClear().mockImplementation(realFs.writeFile);
+  jest.mocked(fs.readFile).mockClear().mockImplementation(realFs.readFile);
   rename.mockImplementation(realFs.rename);
   rm.mockImplementation(realFs.rm);
   fixture = await fs.mkdtemp(join(tmpdir(), 'emulsify-install-test-'));
@@ -104,6 +115,95 @@ it('sorts file paths, records SHA-256 of rewritten contents, and leaves matching
   expect(second.files.map(({ action }) => action)).toEqual(['skip', 'skip']);
   expect(await read(lockName)).toBe(source);
   expect(await fs.readdir(projectRoot)).toEqual(['cta', lockName].sort());
+});
+
+it.each([1024, 64 * 1024])(
+  'reads a shared %i-byte source once and rewrites by destination type',
+  async (size) => {
+    const original = "'system:cta'".padEnd(size, ' ');
+    const rewritten = original.replace('system:', 'project:');
+    const source = 'template.txt';
+    await write(repositoryRoot, source, original);
+    const path = join(repositoryRoot, source);
+    if (process.platform !== 'win32') await fs.chmod(path, 0o555);
+    const result = await install({
+      items: [
+        item(source, 'a.twig'),
+        item(source, 'a.twig', 'component:b'),
+        item(source, 'b.txt'),
+      ],
+    });
+    const reads = jest
+      .mocked(fs.readFile)
+      .mock.calls.filter(([file]) => file === path);
+    expect(reads).toHaveLength(1);
+    expect(result.rewritten).toBe(1);
+    expect(await read('a.twig')).toBe(rewritten);
+    expect(await read('b.txt')).toBe(original);
+    expect((await fs.stat(join(projectRoot, 'a.twig'))).mode).toBe(
+      (await fs.stat(path)).mode,
+    );
+    expect((await readInstallLock(projectRoot))?.files['a.twig']).toMatchObject(
+      {
+        owners: ['component:b', 'component:cta'],
+        sha256: createHash('sha256').update(rewritten).digest('hex'),
+      },
+    );
+  },
+);
+
+it('stages no files for a preview, kept edits or a matching install', async () => {
+  const large = 'x'.repeat(32 * 1024 + 1);
+  await write(repositoryRoot, 'cta/large.txt', large);
+  await write(repositoryRoot, 'cta/small.txt', 'small');
+  jest.mocked(fs.writeFile).mockClear();
+  await install({ dryRun: true });
+  expect(fs.writeFile).not.toHaveBeenCalled();
+  expect(fs.copyFile).not.toHaveBeenCalled();
+  await install();
+  expect(fs.copyFile).toHaveBeenCalledTimes(1);
+
+  await write(projectRoot, 'cta/large.txt', 'local');
+  jest.mocked(fs.copyFile).mockClear();
+  jest.mocked(fs.writeFile).mockClear();
+  const result = await install();
+  expect(result.files.map(({ action }) => action)).toEqual(['keep', 'skip']);
+  expect(fs.copyFile).not.toHaveBeenCalled();
+  expect(fs.writeFile).not.toHaveBeenCalled();
+});
+
+it('rejects a large staged copy that no longer matches the plan', async () => {
+  await write(repositoryRoot, 'cta/large.txt', 'a'.repeat(32 * 1024 + 1));
+  await write(repositoryRoot, 'cta/small.txt', 'incoming');
+  await write(projectRoot, 'cta/large.txt', 'local');
+  jest.mocked(fs.copyFile).mockImplementationOnce(async (from, to) => {
+    await realFs.copyFile(from, to);
+    await realFs.appendFile(to, 'changed during copy');
+  });
+  await expect(install({ discardChanges: true })).rejects.toThrow(
+    'changed while preparing the install',
+  );
+  expect(await read('cta/large.txt')).toBe('local');
+  expect(await fs.readdir(join(projectRoot, 'cta'))).toEqual(['large.txt']);
+  expect(await fs.readdir(projectRoot)).toEqual(['cta']);
+});
+
+it('rechecks destination contents after planning even for siblings', async () => {
+  await write(repositoryRoot, 'cta/b.txt', 'incoming');
+  await write(repositoryRoot, 'cta/a.txt', 'added');
+  await write(projectRoot, 'cta/b.txt', 'local');
+  await expect(
+    install({
+      discardChanges: true,
+      confirmDiscard: async () => {
+        await write(projectRoot, 'cta/b.txt', 'concurrent change');
+        return true;
+      },
+    }),
+  ).rejects.toThrow('changed while preparing the install');
+  expect(await read('cta/b.txt')).toBe('concurrent change');
+  expect(await fs.readdir(join(projectRoot, 'cta'))).toEqual(['b.txt']);
+  expect(await fs.readdir(projectRoot)).toEqual(['cta']);
 });
 
 describe('case-only changes on the project filesystem', () => {
@@ -898,6 +998,23 @@ it('rejects missing sources, conflicts and reserved destinations before making c
 
 const posixOnly = process.platform === 'win32' ? it.skip : it;
 posixOnly(
+  'rejects a cached directory replaced by a link after discovery',
+  async () => {
+    await write(repositoryRoot, 'cta/file.txt', 'from cache');
+    await write(fixture, 'outside/file.txt', 'outside');
+    jest.mocked(fs.readdir).mockImplementationOnce(async (path, options) => {
+      const entries = await realFs.readdir(path, options);
+      const folder = join(repositoryRoot, 'cta');
+      await realFs.rename(folder, join(repositoryRoot, 'original'));
+      await realFs.symlink(join(fixture, 'outside'), folder);
+      return entries;
+    });
+    await expect(install()).rejects.toThrow('symbolic link');
+    expect(await fs.readdir(projectRoot)).toEqual([]);
+  },
+);
+
+posixOnly(
   'keeps local symlinks and never follows links out of the cache or the project',
   async () => {
     const external = join(fixture, 'external');
@@ -1097,3 +1214,94 @@ it('warns on staging cleanup failure after an install has committed', async () =
     '.emulsify-install-running',
   );
 });
+
+it('restores the entire project after failed writes across a large install', async () => {
+  async function snapshot() {
+    const names = await realFs.readdir(projectRoot, { recursive: true });
+    return Promise.all(
+      names.sort().map(async (name) => {
+        const path = join(projectRoot, name);
+        const stat = await realFs.lstat(path);
+        return [
+          name,
+          stat.mode,
+          stat.isFile() ? await realFs.readFile(path) : null,
+        ];
+      }),
+    );
+  }
+
+  const files = Array.from(
+    { length: 36 },
+    (_, i) => `cta/group-${i % 4}/${i}.txt`,
+  );
+  const projectWrites = ['project.emulsify.json', 'package.json'].map(
+    (path) => ({
+      path,
+      expectedContents: '{}\n',
+      contents: '{"version":2}\n',
+    }),
+  );
+  for (const { path, expectedContents } of projectWrites)
+    await write(projectRoot, path, expectedContents);
+  await Promise.all(
+    files.map((file) => write(repositoryRoot, file, `old ${file}`)),
+  );
+  await write(repositoryRoot, 'cta/retired.txt', 'retired');
+  await write(repositoryRoot, 'cta/local.txt', 'system');
+  await install();
+  await fs.chmod(join(projectRoot, files[0]), 0o755);
+  await write(projectRoot, 'cta/local.txt', 'edited');
+  await fs.unlink(join(repositoryRoot, 'cta/retired.txt'));
+  await Promise.all(
+    files.flatMap((file) => [
+      write(repositoryRoot, file, `updated ${file}`),
+      write(repositoryRoot, `cta/new/nested/${file}`, `added ${file}`),
+    ]),
+  );
+
+  const before = await snapshot();
+  const count = 2 * files.length;
+  // Cross the 32-write boundary and fail each of the three metadata writes.
+  for (const nth of [
+    1,
+    17,
+    32,
+    33,
+    65,
+    count,
+    count + 1,
+    count + 2,
+    count + 3,
+  ]) {
+    const writes: string[] = [];
+    const failure = new Error(`Injected failure at write ${nth}`);
+    rename.mockImplementation(async (from, to) => {
+      if (!String(to).startsWith(join(projectRoot, '.emulsify-install-'))) {
+        writes.push(String(to));
+        if (writes.length === nth) throw failure;
+      }
+      await realFs.rename(from, to);
+    });
+    await expect(install({ projectWrites })).rejects.toBe(failure);
+    if (nth > count) {
+      expect(writes.slice(count, nth)).toEqual(
+        ['package.json', 'project.emulsify.json', lockName]
+          .slice(0, nth - count)
+          .map((path) => join(projectRoot, path)),
+      );
+    }
+    expect(await snapshot()).toEqual(before);
+  }
+
+  rename.mockImplementation(realFs.rename);
+  await install({ projectWrites });
+  expect(await read(files[0])).toBe(`updated ${files[0]}`);
+  expect(await read(`cta/new/nested/${files[0]}`)).toBe(`added ${files[0]}`);
+  expect(await read('cta/local.txt')).toBe('edited');
+  await expect(read('cta/retired.txt')).rejects.toMatchObject({
+    code: 'ENOENT',
+  });
+  for (const { path, contents } of projectWrites)
+    expect(await read(path)).toBe(contents);
+}, 30_000);
