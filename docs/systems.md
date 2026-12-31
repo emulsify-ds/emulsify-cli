@@ -138,25 +138,34 @@ emulsify system install compound --all
 
 ### Package Requirements
 
-A system can declare packages that the project needs before installation.
-For example, a system that uses the skins API in Emulsify Core 5 can include
-these top-level fields in `system.emulsify.json`.
+A system can require a version of Node.js and specific npm packages. For
+example, a system that uses Emulsify Core 5 can include these top-level fields
+in `system.emulsify.json`.
 
 ```json
 {
   "minimumCliVersion": "2.6.0",
   "requires": {
+    "node": ">=26.13.0",
     "@emulsify/core": ">=5.0.0"
   }
 }
 ```
 
-Each key is an npm package name and each value is a semver range. Set
-`minimumCliVersion` when relying on this check because CLI 2.5.1 only warns
-about the unknown `requires` field.
+Use a semver range for each requirement. Set `minimumCliVersion` to 2.6.0 or
+later because CLI 2.5.1 only warns about the unknown `requires` field.
 
-The CLI reads each installed version from the project's `node_modules`,
-including packages installed from Git. It compares a prerelease such as
+The `node` key checks the Node.js version running the CLI. For example, on
+Node.js 24.24.0 the requirement above stops installation with this message.
+
+```text
+The "emulsify-ui-kit" system requires Node.js >=26.13.0. You're running Node.js 24.24.0.
+Switch to Node.js >=26.13.0 and try again.
+```
+
+All other keys are npm package names. The CLI reads each installed version
+from the project's `node_modules`, including packages installed from Git.
+It compares a prerelease such as
 `5.0.0-rc.1` as `5.0.0`. If a package is missing, the CLI checks the lowest
 version allowed by its declaration in `package.json`. For example, `^4 || ^5`
 allows `4.0.0` and fails the requirement above. If neither source provides a
@@ -164,9 +173,11 @@ usable version, the CLI warns and continues.
 
 An incompatible version stops both direct and guided installs before the CLI
 changes project files or runs the install hook. The system may already be in
-the cache. Neither `--yes` nor `--skip-npm` bypasses this check. The CLI prints
-an npm command such as `npm install "@emulsify/core@>=5.0.0"`. Run it and retry,
-or use [`--repository` and `--checkout`](#install-a-custom-system) to install
+the cache. Neither `--yes` nor `--skip-npm` bypasses this check. If both Node.js
+and packages are incompatible, the CLI prints both fixes. The npm command
+includes only packages, for example `npm install "@emulsify/core@>=5.0.0"`.
+Resolve the requirements and retry, or use
+[`--repository` and `--checkout`](#install-a-custom-system) to install
 an earlier compatible system. Use component `npmDependencies` for packages the
 CLI should offer to add during installation.
 
