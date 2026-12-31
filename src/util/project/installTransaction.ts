@@ -28,7 +28,8 @@ import {
   getInstallItemOwners,
   skinModuleOwnerPrefix,
 } from './planCachedInstall.js';
-import rewriteComponentIds from './rewriteComponentIds.js';
+import mapLimit from '../mapLimit.js';
+import { createComponentIdRewriter } from './rewriteComponentIds.js';
 
 import {
   acquireInstallGuard,
@@ -37,6 +38,8 @@ import {
   watchInstallSignals,
 } from './installGuard.js';
 
+const concurrency = 32;
+const maxBufferedSize = 32 * 1024;
 const lockName = 'emulsify.lock.json';
 
 export type InstallLock = {
@@ -116,11 +119,19 @@ type InstallResult = {
   cancelled?: true;
 };
 
-type StagedFile = {
+type FileContent = {
+  sha256: string;
+  mode: number;
+  bytes?: Buffer;
+  copyFrom: string;
+  copyRoot: string;
+  originalHash?: string;
+};
+
+type StagedFile = FileContent & {
   source: string;
   sourceKey: string;
   staged: string;
-  sha256: string;
   owners: Set<string>;
   rewritten: number;
   skinMove?: { legacy: string; owner: string; legacyOwner: string };
@@ -446,85 +457,157 @@ function installFileScope(
   };
 }
 
+type SourceFile = {
+  source: string;
+  sourceKey: string;
+  key: string;
+  stat: Stats;
+  owner: string;
+  skinMove?: StagedFile['skinMove'];
+};
+
+async function listSources(
+  { items, repositoryRoot, projectRoot }: InstallOptions,
+  signal: AbortSignal,
+) {
+  const groups = await mapLimit(
+    items,
+    concurrency,
+    async (item) => {
+      const files: SourceFile[] = [];
+      await checkParents(repositoryRoot, item.source);
+      if (
+        pathKey(repositoryRoot, item.source).split('/')[0].toLowerCase() ===
+        '.git'
+      ) {
+        throw new CliError(
+          `Cannot install files from Git metadata "${item.source}".`,
+        );
+      }
+      const stat = await lstatIfPresent(item.source);
+      if (!stat) {
+        throw new CliError(
+          `Cannot find cached install source "${item.source}".`,
+        );
+      }
+      if (
+        (item.kind === 'directory' && !stat.isDirectory()) ||
+        (item.kind === 'file' && !stat.isFile() && !stat.isSymbolicLink())
+      ) {
+        throw new CliError(
+          `Expected cached install source "${item.source}" to be a ${item.kind}.`,
+        );
+      }
+
+      const destination = safeResolveWithin(
+        projectRoot,
+        item.destination,
+        'Install destination',
+      );
+      await visitFiles(item.source, async (source, stat) => {
+        signal.throwIfAborted();
+        const scope = installFileScope(item, source, projectRoot);
+        if (!scope) return;
+        const { owner, skinMove } = scope;
+        const target = safeResolveWithin(
+          projectRoot,
+          join(destination, relative(item.source, source)),
+          'Install destination',
+        );
+        const key = pathKey(projectRoot, target);
+        const sourceKey = pathKey(repositoryRoot, source);
+        if (
+          item.excludeExtras?.some((asset) =>
+            matchesExtraAsset(asset, key, sourceKey),
+          )
+        )
+          return;
+        if (isReservedPath(key)) {
+          throw new CliError(
+            `The system cannot install files at reserved project path "${key}".`,
+          );
+        }
+        if (key.includes('\\')) {
+          throw new CliError(
+            `The install path "${key}" must use forward slashes.`,
+          );
+        }
+
+        files.push({ source, sourceKey, key, stat, owner, skinMove });
+      });
+      return files;
+    },
+    signal,
+  );
+  return groups.flat();
+}
+
+async function stageContent(
+  input: FileContent,
+  staged: string,
+  target: string,
+  rewrite: ReturnType<typeof createComponentIdRewriter>,
+  signal: AbortSignal,
+) {
+  const { bytes, mode, copyFrom, copyRoot } = input;
+  signal.throwIfAborted();
+  if (bytes) {
+    await fs.writeFile(staged, bytes, { mode, flag: 'wx' });
+    if (mode & process.umask()) await fs.chmod(staged, mode);
+    return;
+  }
+
+  // A large file may have changed after planning, e.g. during confirmation.
+  await checkParents(copyRoot, copyFrom);
+  const stat = await fs.lstat(copyFrom);
+  const changed = () =>
+    new CliError(
+      `"${copyFrom}" changed while preparing the install. Retry the command.`,
+    );
+  if (!stat.isFile() || (stat.mode & 0o777) !== mode) throw changed();
+  signal.throwIfAborted();
+  await fs.copyFile(copyFrom, staged);
+  const copied = await fs.readFile(staged);
+  if (sha256(copied) !== (input.originalHash ?? input.sha256)) throw changed();
+  if (input.originalHash) {
+    const output = rewrite(target, copied);
+    if (sha256(output.bytes) !== input.sha256) throw changed();
+    signal.throwIfAborted();
+    if (!(mode & 0o200)) await fs.chmod(staged, mode | 0o200);
+    await fs.writeFile(staged, output.bytes);
+  }
+  await fs.chmod(staged, mode);
+}
+
 async function stageFiles(
   options: InstallOptions,
   staging: string,
   signal: AbortSignal,
 ): Promise<Map<string, StagedFile>> {
-  const { items, repositoryRoot, projectRoot, systemName, machineName } =
-    options;
+  const { repositoryRoot, systemName, machineName } = options;
+  const rewrite = createComponentIdRewriter(systemName, machineName);
+  const sources = await listSources(options, signal);
   const incoming = new Map<string, StagedFile>();
-  let realRepositoryRoot: string | undefined;
-  let sequence = 0;
-  for (const item of items) {
-    signal.throwIfAborted();
-    await checkParents(repositoryRoot, item.source);
-    if (
-      pathKey(repositoryRoot, item.source).split('/')[0].toLowerCase() ===
-      '.git'
-    ) {
-      throw new CliError(
-        `Cannot install files from Git metadata "${item.source}".`,
-      );
-    }
-    const stat = await lstatIfPresent(item.source);
-    if (!stat) {
-      throw new CliError(`Cannot find cached install source "${item.source}".`);
-    }
-    if (
-      (item.kind === 'directory' && !stat.isDirectory()) ||
-      (item.kind === 'file' && !stat.isFile() && !stat.isSymbolicLink())
-    ) {
-      throw new CliError(
-        `Expected cached install source "${item.source}" to be a ${item.kind}.`,
-      );
-    }
-
-    const destination = safeResolveWithin(
-      projectRoot,
-      item.destination,
-      'Install destination',
-    );
-    await visitFiles(item.source, async (source, stat) => {
-      signal.throwIfAborted();
-      const scope = installFileScope(item, source, projectRoot);
-      if (!scope) return;
-      const { owner, skinMove } = scope;
-      const target = safeResolveWithin(
-        projectRoot,
-        join(destination, relative(item.source, source)),
-        'Install destination',
-      );
-      const key = pathKey(projectRoot, target);
-      const sourceKey = pathKey(repositoryRoot, source);
-      if (
-        item.excludeExtras?.some((asset) =>
-          matchesExtraAsset(asset, key, sourceKey),
-        )
-      )
-        return;
-      if (isReservedPath(key)) {
-        throw new CliError(
-          `The system cannot install files at reserved project path "${key}".`,
-        );
-      }
-      if (key.includes('\\')) {
-        throw new CliError(
-          `The install path "${key}" must use forward slashes.`,
-        );
-      }
+  // Overlapping directories and shared assets can select a file more than once.
+  const groups = Map.groupBy(sources, (file) => file.source);
+  let realRepositoryRoot: Promise<string> | undefined;
+  await mapLimit(
+    [...groups.values()],
+    concurrency,
+    async (group, index) => {
+      const { source, sourceKey, stat } = group[0];
       let copyFrom = source;
+      let copyRoot = repositoryRoot;
       let sourceStat = stat;
       if (stat.isSymbolicLink()) {
-        realRepositoryRoot ??= await fs.realpath(repositoryRoot);
+        copyRoot = await (realRepositoryRoot ??= fs.realpath(repositoryRoot));
         copyFrom = safeResolveWithin(
-          realRepositoryRoot,
+          copyRoot,
           await fs.realpath(source),
           'System file link target',
         );
         if (
-          pathKey(realRepositoryRoot, copyFrom).split('/')[0].toLowerCase() ===
-          '.git'
+          pathKey(copyRoot, copyFrom).split('/')[0].toLowerCase() === '.git'
         ) {
           throw new CliError(
             `Cannot install files from Git metadata "${copyFrom}".`,
@@ -537,41 +620,45 @@ async function stageFiles(
           `Cannot install "${source}": system files must be regular files inside the repository.`,
         );
       }
-      const folder = join(staging, 'input', String(sequence++));
-      const staged = join(folder, basename(target));
-      await fs.mkdir(folder, { recursive: true });
       signal.throwIfAborted();
-      await fs.copyFile(copyFrom, staged);
-      await fs.chmod(staged, sourceStat.mode & 0o777);
-      const { count } = await rewriteComponentIds(
-        staged,
-        systemName,
-        machineName,
-      );
-      const hash = sha256(await fs.readFile(staged));
-      const earlier = incoming.get(key);
-      if (earlier) {
-        if (earlier.sourceKey !== sourceKey || earlier.sha256 !== hash) {
-          throw new CliError(
-            `The system supplies different files at "${key}": "${earlier.source}" and "${source}".`,
-          );
+      const original = await fs.readFile(copyFrom);
+      for (const [offset, { key, owner, skinMove }] of group.entries()) {
+        const earlier = incoming.get(key);
+        if (earlier) {
+          if (earlier.sourceKey !== sourceKey) {
+            throw new CliError(
+              `The system supplies different files at "${key}": "${earlier.source}" and "${source}".`,
+            );
+          }
+          earlier.owners.add(owner);
+          earlier.skinMove ??= skinMove;
+          continue;
         }
-        earlier.owners.add(owner);
-        earlier.skinMove ??= skinMove;
-      } else {
-        incoming.set(key, {
+
+        const { bytes, count } = rewrite(key, original);
+        const buffered = bytes.length <= maxBufferedSize;
+        const input = {
           source,
           sourceKey,
-          staged,
-          sha256: hash,
+          copyRoot,
+          copyFrom,
+          mode: sourceStat.mode & 0o777,
+          bytes: buffered ? bytes : undefined,
+          originalHash: !buffered && count ? sha256(original) : undefined,
+          sha256: sha256(bytes),
           owners: new Set([owner]),
           rewritten: count,
           skinMove,
-        });
+          staged: join(staging, `input-${index}-${offset}`),
+        };
+        incoming.set(key, input);
+        await stageContent(input, input.staged, key, rewrite, signal);
       }
-    });
-  }
-  return incoming;
+    },
+    signal,
+  );
+  // Keep manifest order for migrations even when reads complete out of order.
+  return new Map(sources.map(({ key }) => [key, incoming.get(key)!]));
 }
 
 type FileMove = {

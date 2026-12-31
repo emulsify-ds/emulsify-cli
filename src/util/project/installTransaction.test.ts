@@ -10,7 +10,12 @@ import {
 jest.unmock('fs');
 jest.mock('node:fs/promises', () => {
   const actual = jest.requireActual<typeof fs>('node:fs/promises');
-  return { ...actual, rename: jest.fn(actual.rename), rm: jest.fn(actual.rm) };
+  return {
+    ...actual,
+    readFile: jest.fn(actual.readFile),
+    rename: jest.fn(actual.rename),
+    rm: jest.fn(actual.rm),
+  };
 });
 
 const realFs = jest.requireActual<typeof fs>('node:fs/promises');
@@ -57,6 +62,7 @@ function install(
 const read = (path: string) => fs.readFile(join(projectRoot, path), 'utf8');
 
 beforeEach(async () => {
+  jest.mocked(fs.readFile).mockClear().mockImplementation(realFs.readFile);
   rename.mockImplementation(realFs.rename);
   rm.mockImplementation(realFs.rm);
   fixture = await fs.mkdtemp(join(tmpdir(), 'emulsify-install-test-'));
@@ -105,6 +111,41 @@ it('sorts file paths, records SHA-256 of rewritten contents, and leaves matching
   expect(await read(lockName)).toBe(source);
   expect(await fs.readdir(projectRoot)).toEqual(['cta', lockName].sort());
 });
+
+it.each([1024, 64 * 1024])(
+  'reads a shared %i-byte source once and rewrites by destination type',
+  async (size) => {
+    const original = "'system:cta'".padEnd(size, ' ');
+    const rewritten = original.replace('system:', 'project:');
+    const source = 'template.txt';
+    await write(repositoryRoot, source, original);
+    const path = join(repositoryRoot, source);
+    if (process.platform !== 'win32') await fs.chmod(path, 0o555);
+    const result = await install({
+      items: [
+        item(source, 'a.twig'),
+        item(source, 'a.twig', 'component:b'),
+        item(source, 'b.txt'),
+      ],
+    });
+    const reads = jest
+      .mocked(fs.readFile)
+      .mock.calls.filter(([file]) => file === path);
+    expect(reads).toHaveLength(1);
+    expect(result.rewritten).toBe(1);
+    expect(await read('a.twig')).toBe(rewritten);
+    expect(await read('b.txt')).toBe(original);
+    expect((await fs.stat(join(projectRoot, 'a.twig'))).mode).toBe(
+      (await fs.stat(path)).mode,
+    );
+    expect((await readInstallLock(projectRoot))?.files['a.twig']).toMatchObject(
+      {
+        owners: ['component:b', 'component:cta'],
+        sha256: createHash('sha256').update(rewritten).digest('hex'),
+      },
+    );
+  },
+);
 
 describe('case-only changes on the project filesystem', () => {
   const oldPath = 'assets/Icon.svg';
