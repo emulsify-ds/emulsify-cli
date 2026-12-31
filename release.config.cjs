@@ -9,7 +9,14 @@ module.exports = {
   plugins: [
     ['@semantic-release/commit-analyzer', commitAnalyzerOptions],
     ['./scripts/release-notes.mjs', releaseNotesOptions],
-    ['@semantic-release/npm', { npmPublish: true }],
+    [
+      '@semantic-release/exec',
+      {
+        prepareCmd:
+          'npm version ${nextRelease.version} --no-git-tag-version --allow-same-version',
+        publishCmd: 'npm publish',
+      },
+    ],
     '@semantic-release/github',
   ],
 };

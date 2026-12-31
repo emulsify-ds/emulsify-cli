@@ -46,7 +46,7 @@
     "release:analyze": "node ./scripts/verify-release-analysis.mjs",
     "verify": "npm run format:check && npm run type && npm run test && npm run pack:dry-run && npm run smoke:pack",
     "release:verify": "npm run verify && npm run release:analyze",
-    "semantic-release": "semantic-release --config ./release.config.cjs",
+    "semantic-release": "node ./scripts/release.mjs",
     "pack:dry-run": "node ./scripts/pack-dry-run.mjs",
     "smoke:pack": "node ./scripts/smoke-pack.mjs",
     "prepare": "husky"
@@ -55,8 +55,9 @@
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
     "@semantic-release/commit-analyzer": "^14.0.0",
+    "@semantic-release/core": "^1",
+    "@semantic-release/exec": "^8.0.1",
     "@semantic-release/github": "^13.0.2",
-    "@semantic-release/npm": "^14.0.1",
     "@semantic-release/release-notes-generator": "^15.0.1",
     "@types/jest": "^30.0.0",
     "@types/node": "^26.6.12",
@@ -67,7 +68,6 @@
     "lint-staged": "^17.7.1",
     "nodemon": "3.1.15",
     "prettier": "^3.10.3",
-    "semantic-release": "^26.0.3",
     "ts-jest": "^29.4.16",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.3"
