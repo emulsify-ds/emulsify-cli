@@ -1,7 +1,7 @@
 {
   "name": "@emulsify/cli",
   "productName": "Emulsify CLI",
-  "version": "2.6.0",
+  "version": "2.6.1",
   "description": "Start a design system or theme with Storybook, Vite and ready-made components. Works with Drupal, WordPress or no CMS at all.",
   "homepage": "https://www.emulsify.info/",
   "keywords": [
