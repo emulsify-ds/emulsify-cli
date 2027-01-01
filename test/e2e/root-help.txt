@@ -1,6 +1,7 @@
 Emulsify CLI {{version}}
 
-Build and use component systems in Drupal, WordPress, or standalone front ends.
+Start a design system or theme with Storybook, Vite and ready-made components.
+Works with Drupal, WordPress or no CMS at all.
 
   New here? Run these in order:
     1  emulsify init                       create the project
